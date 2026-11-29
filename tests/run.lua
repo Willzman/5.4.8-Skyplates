@@ -80,6 +80,7 @@ end
 function Frame:GetCenter() return self.cx, self.cy end
 function Frame:RegisterEvent(e) self.events[e] = true end
 function Frame:UnregisterEvent(e) self.events[e] = nil end
+function Frame:SetHitRectInsets(l, r, t, b) self.insets = { l, r, t, b } end
 function Frame:SetScript(k, f) self.scripts[k] = f end
 
 local StatusBar = setmetatable({}, { __index = Frame })
@@ -157,6 +158,17 @@ function GetNumSubgroupMembers() return 0 end
 function GetSpecialization() return 1 end
 function GetSpecializationRole() return "DAMAGER" end
 function GetSpellInfo(id) return "Spell" .. id, "", "Interface\\Icons\\Spell_" .. id end
+local questLog = {}
+function GetNumQuestLogEntries() return #questLog end
+function GetQuestLogTitle(i)
+    local q = questLog[i]
+    return q.title, 14, nil, 0, q.header, nil, q.complete, nil, q.id
+end
+function GetNumQuestLeaderBoards(i) return questLog[i].objectives and #questLog[i].objectives or 0 end
+function GetQuestLogLeaderBoard(n, i)
+    local o = questLog[i].objectives[n]
+    return o[1], o[2], o[3]
+end
 function InterfaceOptions_AddCategory(p) assert(p.name) end
 function InterfaceOptionsFrame_OpenToCategory(p) assert(p.name) end
 RAID_CLASS_COLORS = { MAGE = { r = 0.41, g = 0.8, b = 0.94 } }
@@ -225,7 +237,7 @@ end
 ------------------------------------------------------------------------
 
 local ns = {}
-for _, file in ipairs({ "Core.lua", "Auras.lua", "Options.lua" }) do
+for _, file in ipairs({ "Core.lua", "Auras.lua", "QuestData.lua", "Quests.lua", "Options.lua" }) do
     assert(loadfile("SkyPlates/" .. file))("SkyPlates", ns)
 end
 
@@ -268,6 +280,13 @@ check(ours(mobs[1]).health.color[1] > 0.8, "hostile bar is red")
 check(ours(friend).health.color[2] > 0.7, "friendly bar is green")
 check(ours(far).name.text == "Loner", "name copied")
 check(ours(far).pct.text == "100%", "percent shown")
+
+-- The clickable area follows the drawn plate.
+for i = 1, 5 do
+    local v, ins = ours(mobs[i]), mobs[i].plate.insets
+    local want = math.floor(v.off + 0.5)
+    check((want == 0 and not ins) or (ins and ins[3] == -want and ins[4] == want), "click area moved with plate " .. i)
+end
 
 -- Smoothness: a plate that has to move does it over several frames.
 mobs[1].plate.cy = 460
@@ -372,10 +391,41 @@ mage.plate.shown = true
 tick(10)
 check(ours(mage).shown and ours(mage).name.text == "Thrall" and not ours(mage).aurasShown, "reused plate starts clean")
 
+-- Quest icons: quest 26858 wants three kinds of cultist killed and an item
+-- from Taragaman; quest 14 is under way with its second objective done.
+check(ns.questMobs[26858].n == 4, "quest data loaded")
+local cultist = makePlate("Searing Blade Cultist", 1200, 600, 1, 0, 0)
+local tara = makePlate("Taragaman the Hungerer", 1200, 500, 1, 0, 0)
+local path = makePlate("Defias Pathstalker", 1200, 400, 1, 0, 0)
+local knuckle = makePlate("Defias Knuckleduster", 1200, 300, 1, 0, 0)
+tick(10)
+check(not ours(cultist).questKind, "no quest, no icon")
+questLog = {
+    { title = "Zone", header = 1 },
+    { title = "Searing Blade", id = 26858, objectives = {
+        { "Searing Blade Cultist slain: 3/8", "monster", nil }, { "Searing Blade Enforcer slain: 0/5", "monster", nil },
+        { "Searing Blade Warlock slain: 0/5", "monster", nil }, { "Taragaman's Heart: 0/1", "item", nil } } },
+    { title = "Defias", id = 14, objectives = {
+        { "Defias Highwayman slain: 1/15", "monster", nil }, { "Defias Pathstalker slain: 5/5", "monster", 1 },
+        { "Defias Knuckleduster slain: 2/5", "monster", nil } } },
+}
+fire("QUEST_LOG_UPDATE")
+tick(10)
+check(ours(cultist).questKind == "K" and ours(cultist).questText.text == "3/8" and ours(cultist).questIcon.shown, "kill icon with progress")
+check(ours(tara).questKind == "L" and ours(tara).questText.text == "0/1", "loot icon with progress")
+check(not ours(path).questKind, "finished objective has no icon")
+check(ours(knuckle).questKind == "K", "unfinished objective of the same quest has one")
+check(not ours(mobs[1]).questKind, "other mobs have none")
+questLog[2].complete = 1
+fire("QUEST_LOG_UPDATE")
+tick(10)
+check(not ours(cultist).questKind and not ours(cultist).questIcon.shown, "icon goes when the quest is complete")
+questLog[2].complete = nil
+
 -- Options: every control, the slash command, the dump, a reset.
 check(SkyPlatesOptions and SkyPlatesOptions.refresh, "options panel exists")
 SkyPlatesOptions.refresh()
-for _, key in ipairs({ "stacking", "stackFriendly", "classColors", "threatColors", "castBar", "auras", "showLevel", "smoothHealth" }) do
+for _, key in ipairs({ "stacking", "stackFriendly", "classColors", "threatColors", "castBar", "auras", "questIcons", "showLevel", "smoothHealth" }) do
     local cb = _G["SkyPlatesOpt_" .. key]
     cb:SetChecked(not SkyPlatesDB[key])
     cb.scripts.OnClick(cb)

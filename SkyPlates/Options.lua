@@ -88,6 +88,8 @@ function ns.InitOptions()
         "Shows a cast bar under every plate. Grey means the cast cannot be interrupted.", x, row())
     Check(panel, "auras", "My debuffs",
         "Shows your debuffs above a plate. The game only tells add-ons which plate is which for your target and your mouseover, so a mob's debuffs appear after you have targeted or moused over it.", x, row())
+    Check(panel, "questIcons", "Quest icons",
+        "Shows a sword (kill) or bag (loot) with your progress next to mobs you need for a quest. Quests under a collapsed heading in the quest log are not counted.", x, row())
     Check(panel, "showLevel", "Level", "Shows the level before the name, with + for elites.", x, row())
     Check(panel, "smoothHealth", "Animated health", "The bar slides to its new value instead of jumping.", x, row())
 

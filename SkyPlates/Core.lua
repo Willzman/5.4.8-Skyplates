@@ -44,6 +44,7 @@ ns.defaults = {
     smoothHealth = true,
     castBar = true,
     castHeight = 10,
+    questIcons = true,
     auras = true,
     auraSize = 20,
     maxAuras = 5,
@@ -164,11 +165,24 @@ local function Style(v)
         v.r.raid:SetWidth(h + 6)
         v.r.raid:SetHeight(h + 6)
     end
+    ns.StyleQuestIcon(v)
 
     -- Make the next update redo everything that is cached.
     v.pctVal, v.label, v.colorKey, v.isTarget, v.hpNow = nil, nil, nil, nil, nil
     v.nextSlow = 0
     ns.StyleAuras(v)
+end
+
+-- The raid mark sits right of the bar, after the quest icon when there is one.
+function ns.PlaceRaidIcon(v)
+    local raid = v.r.raid
+    if not raid then return end
+    raid:ClearAllPoints()
+    if v.questKind then
+        raid:SetPoint("LEFT", v.questText, "RIGHT", 3, 0)
+    else
+        raid:SetPoint("LEFT", v, "RIGHT", 4, 0)
+    end
 end
 
 local function Build(plate, bHealth, bCast, r, barFrame, nameFrame)
@@ -238,11 +252,9 @@ local function Build(plate, bHealth, bCast, r, barFrame, nameFrame)
     v.castTime:SetPoint("RIGHT", cast, "RIGHT", -2, 0)
 
     -- The raid mark is the client's own texture, moved onto our plate.
-    if r.raid then
-        r.raid:SetParent(health)
-        r.raid:ClearAllPoints()
-        r.raid:SetPoint("LEFT", v, "RIGHT", 4, 0)
-    end
+    if r.raid then r.raid:SetParent(health) end
+    ns.BuildQuestIcon(v)
+    ns.PlaceRaidIcon(v)
 
     ns.BuildAuras(v)
     Style(v)
@@ -332,6 +344,8 @@ end
 ------------------------------------------------------------------------
 
 local function Reset(v)
+    if v.inset and v.inset ~= 0 then v.plate:SetHitRectInsets(0, 0, 0, 0) end
+    v.inset = nil
     v.guid, v.off, v.hpNow, v.unitName, v.label = nil, nil, nil, nil, nil
     v.isTarget, v.colorKey, v.pctVal, v.kind = nil, nil, nil, nil
     v.casting, v.channel, v.lastCast, v.castSpell, v.castIconTex = nil, nil, nil, nil, nil
@@ -339,6 +353,7 @@ local function Reset(v)
     v.cast:Hide()
     v.highlight:Hide()
     ns.HideAuras(v)
+    ns.HideQuestIcon(v)
 end
 
 local function SetBarColor(v, key, r, g, b)
@@ -430,6 +445,11 @@ local function Slow(v, now)
         v.guid = ns.guidByName[name]
     end
 
+    if kind == "friendly" or kind == "friendlyPlayer" then
+        ns.HideQuestIcon(v)
+    else
+        ns.UpdateQuestIcon(v, name)
+    end
     ns.UpdateAuras(v, now)
 end
 
@@ -629,6 +649,7 @@ local function OnUpdate(self, dt)
             local x, y = plate:GetCenter()
             if x then
                 local es = plate:GetEffectiveScale()
+                v.es = es
                 v.bx, v.by = x * es, y * es
                 HideClientArt(v)
                 if not v:IsShown() then
@@ -664,6 +685,13 @@ local function OnUpdate(self, dt)
             off = off + (want - off) * ease
         end
         v.off = off
+        -- Move the game plate's clickable area up with the plate we draw, so a
+        -- stacked plate is clicked where it is seen.
+        local inset = floor(off / v.es + 0.5)
+        if inset ~= v.inset then
+            v.inset = inset
+            v.plate:SetHitRectInsets(0, 0, -inset, inset)
+        end
         local s = v:GetEffectiveScale()
         v:SetPoint("CENTER", WorldFrame, "BOTTOMLEFT", v.bx / s, (v.by + off) / s)
     end
@@ -701,6 +729,7 @@ end
 
 function ns.Apply()
     ns.ApplyCVars()
+    ns.QuestsChanged()
     for _, v in pairs(plates) do
         Style(v)
     end
@@ -793,6 +822,7 @@ driver:SetScript("OnEvent", function(self, event, arg1, ...)
         UpdateRole()
         UpdateRoster()
         ns.InitAuras()
+        ns.InitQuests()
         ns.InitOptions()
         self:RegisterEvent("PLAYER_TARGET_CHANGED")
         self:RegisterEvent("PLAYER_REGEN_DISABLED")

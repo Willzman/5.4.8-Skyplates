@@ -364,10 +364,11 @@ end
 ------------------------------------------------------------------------
 
 local function Reset(v)
-    if v.free and ((v.insX or 0) ~= 0 or (v.insY or 0) ~= 0) then
+    if v.free and v.insL and (v.insL ~= 0 or v.insR ~= 0 or v.insT ~= 0 or v.insB ~= 0) then
         v.plate:SetHitRectInsets(0, 0, 0, 0)
     end
     v.insX, v.insY = nil, nil
+    v.insL, v.insR, v.insT, v.insB = nil, nil, nil, nil
     v.lastBx = nil
     v.guid, v.off, v.offX, v.hpNow, v.unitName, v.label = nil, nil, nil, nil, nil
     v.isTarget, v.colorKey, v.pctVal, v.kind = nil, nil, nil, nil
@@ -691,12 +692,28 @@ end
 -- Moves the game plate's clickable area by the same amount as the plate we
 -- draw (screen units), so a stacked plate is clicked where it is seen. Only
 -- on a client that lets add-ons do this in combat (see Adopt).
-local function ClickArea(v, x, y)
+-- With unit (screen units per plate unit of ours) the area is also shrunk to
+-- the row we draw, the bar with the name above it: the game's own plate is
+-- taller than a row of the stack, so shifted whole it would cover part of
+-- the plate above. Without unit the game's own area is put back.
+local function ClickArea(v, x, y, unit)
     if not v.free then return end
-    x, y = floor(x / v.es + 0.5), floor(y / v.es + 0.5)
-    if x ~= v.insX or y ~= v.insY then
+    local l, r, t, b = 0, 0, 0, 0
+    if unit then
+        local plate, es = v.plate, v.es
+        local pw, ph = (plate:GetWidth() or 0) / 2, (plate:GetHeight() or 0) / 2
+        local hw = db.width * unit / 2
+        local up = (db.height / 2 + db.fontSize + 4) * unit
+        local down = (db.height / 2 + 1) * unit
+        l = floor(pw + (x - hw) / es + 0.5)
+        r = floor(pw - (x + hw) / es + 0.5)
+        t = floor(ph - (y + up) / es + 0.5)
+        b = floor(ph + (y - down) / es + 0.5)
+    end
+    if l ~= v.insL or r ~= v.insR or t ~= v.insT or b ~= v.insB then
+        v.insL, v.insR, v.insT, v.insB = l, r, t, b
         v.insX, v.insY = x, y
-        v.plate:SetHitRectInsets(x, -x, -y, y)
+        v.plate:SetHitRectInsets(l, r, t, b)
     end
 end
 
@@ -844,7 +861,7 @@ local function OnUpdate(self, dt)
             if abs(wantX - offX) < 0.3 then offX = wantX else offX = offX + (wantX - offX) * ease end
         end
         v.off, v.offX = off, offX
-        ClickArea(v, stacking and wantX or 0, stacking and want or 0)
+        ClickArea(v, wantX, want, stacking and unit or nil)
         local s = v:GetEffectiveScale()
         v:SetPoint("CENTER", WorldFrame, "BOTTOMLEFT", (v.bx + offX) / s, (v.by + off) / s)
     end
@@ -946,6 +963,22 @@ function ns.Dump()
             done = done + 1
             out[#out + 1] = "-- plate " .. done .. " alpha=" .. tostring(plate:GetAlpha())
             walk("", plate, 0)
+        end
+    end
+    -- Stacking and click areas: what the client allows and what was set.
+    out[#out + 1] = "stackMode=" .. tostring(db.stackMode) .. " stackAuto=" .. tostring(db.stackAuto)
+        .. " unprotected=" .. tostring(ns.unprotected) .. " combat=" .. tostring(inCombat)
+    for plate, v in pairs(plates) do
+        if plate:IsShown() then
+            local isProt, explicit = plate:IsProtected()
+            local l, r, t, b = plate:GetHitRectInsets()
+            local x, y = plate:GetCenter()
+            out[#out + 1] = format("click %s free=%s prot=%s/%s off=%.1f,%.1f ins=%s,%s rect=%s,%s,%s,%s at=%.0f,%.0f size=%.0fx%.0f es=%.3f mouse=%s lvl=%s",
+                tostring(plate:GetName()), tostring(v.free), tostring(isProt), tostring(explicit),
+                v.offX or 0, v.off or 0, tostring(v.insX), tostring(v.insY),
+                tostring(l), tostring(r), tostring(t), tostring(b), x or 0, y or 0,
+                plate:GetWidth() or 0, plate:GetHeight() or 0, plate:GetEffectiveScale(),
+                tostring(plate:IsMouseEnabled()), tostring(plate:GetFrameLevel()))
         end
     end
     out[#out + 1] = "world children=" .. WorldFrame:GetNumChildren() .. " adopted=" .. plateCount

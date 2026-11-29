@@ -83,6 +83,9 @@ function Frame:GetCenter() return self.cx, self.cy end
 function Frame:RegisterEvent(e) self.events[e] = true end
 function Frame:UnregisterEvent(e) self.events[e] = nil end
 function Frame:SetScript(k, f) self.scripts[k] = f end
+function Frame:GetHitRectInsets() local i = self.insets or { 0, 0, 0, 0 } return i[1], i[2], i[3], i[4] end
+function Frame:IsMouseEnabled() return 1 end
+function Frame:GetFrameLevel() return self.level or 1 end
 function Frame:IsProtected() return self.protected and 1 or nil, self.protected and 1 or nil end
 function Frame:SetHitRectInsets(l, r, t, b)
     assert(not self.protected, "blocked: SetHitRectInsets on a protected frame")
@@ -214,6 +217,7 @@ local function makePlate(name, x, y, r, g, b)
     plateNo = plateNo + 1
     local plate = new(Frame, "Frame", "NamePlate" .. plateNo, WorldFrame)
     plate.cx, plate.cy = x, y
+    plate.width, plate.height = 179, 50         -- as measured in game
     plate.protected = platesProtected
     local bar = new(Frame, "Frame", nil, plate)
     local nameFrame = new(Frame, "Frame", nil, plate)
@@ -455,19 +459,35 @@ platesProtected = false
 local free = {}
 for i = 1, 6 do free[i] = makePlate("Free" .. i, 300, 200 + i, 1, 0, 0) end
 tick(200)
-local shifted = 0
+local shifted, boxes = 0, {}
 for i = 1, 6 do
     local v, ins = ours(free[i]), free[i].plate.insets
-    local wantY, wantX = math.floor(v.off + 0.5), math.floor(v.offX + 0.5)
-    if wantY ~= 0 then shifted = shifted + 1 end
-    check(ins and ins[1] == wantX and ins[2] == -wantX and ins[3] == -wantY and ins[4] == wantY,
-        "click area of plate " .. i .. " is where the plate is drawn")
+    if math.floor(v.off + 0.5) ~= 0 then shifted = shifted + 1 end
+    -- The click area the client would use: the plate's box moved in by the insets.
+    local p = free[i].plate
+    local left, right = p.cx - p.width / 2 + ins[1], p.cx + p.width / 2 - ins[2]
+    local top, bottom = p.cy + p.height / 2 - ins[3], p.cy - p.height / 2 + ins[4]
+    local s = v:GetEffectiveScale()
+    local x, y = v.point[4] * s, v.point[5] * s
+    local d = SkyPlatesDB
+    local u = WorldFrame:GetEffectiveScale() * d.scale
+    check(math.abs((left + right) / 2 - x) <= 1 and math.abs(right - left - d.width * u) <= 1,
+        "click area of plate " .. i .. " is as wide as its bar and under it")
+    check(math.abs(bottom - (y - (d.height / 2 + 1) * u)) <= 1 and math.abs(top - (y + (d.height / 2 + d.fontSize + 4) * u)) <= 1,
+        "click area of plate " .. i .. " covers its bar and name")
+    boxes[i] = { bottom, top }
+end
+for i = 1, 6 do
+    for j = i + 1, 6 do
+        check(boxes[i][2] <= boxes[j][1] or boxes[j][2] <= boxes[i][1],
+            "click areas of plates " .. i .. " and " .. j .. " do not overlap")
+    end
 end
 check(shifted == 5, "five of the six were pushed up (" .. shifted .. ")")
 free[6].plate.shown = false
 tick(2)
 local ins = free[6].plate.insets
-check(ins[1] == 0 and ins[3] == 0 and ins[4] == 0, "a plate that goes away gets its click area back")
+check(ins[1] == 0 and ins[2] == 0 and ins[3] == 0 and ins[4] == 0, "a plate that goes away gets its click area back")
 for i = 1, 5 do free[i].plate.shown = false end
 tick(2)
 -- Automatic mode follows what the client allows.

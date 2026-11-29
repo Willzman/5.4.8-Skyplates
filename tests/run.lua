@@ -250,7 +250,7 @@ end
 ------------------------------------------------------------------------
 
 local ns = {}
-for _, file in ipairs({ "Core.lua", "Auras.lua", "QuestData.lua", "Quests.lua", "Options.lua" }) do
+for _, file in ipairs({ "Core.lua", "Auras.lua", "Casters.lua", "QuestData.lua", "Quests.lua", "Options.lua" }) do
     assert(loadfile("SkyPlates/" .. file))("SkyPlates", ns)
 end
 
@@ -489,6 +489,24 @@ tick(2)
 local ins = free[6].plate.insets
 check(ins[1] == 0 and ins[2] == 0 and ins[3] == 0 and ins[4] == 0, "a plate that goes away gets its click area back")
 for i = 1, 5 do free[i].plate.shown = false end
+tick(2)
+
+-- Casters first: a caster keeps its place in a stack even when it is not the
+-- lowest plate, the others move around it, and it is drawn in front.
+local melee1 = makePlate("Twilight Enforcer", 900, 300, 1, 0, 0)
+local caster = makePlate("Twilight Firecatcher", 900, 304, 1, 0, 0)
+local melee2 = makePlate("Crimsonborne Guardian", 900, 308, 1, 0, 0)
+tick(200)
+check(ours(caster).caster == true and ours(melee1).caster == false, "the caster is told from the others")
+check(math.abs(ours(caster).off) < 0.5, "the caster stays where its mob is (" .. ours(caster).off .. ")")
+check(ours(melee1).off > 10 and ours(melee2).off > 10, "the others are pushed up around it")
+check(ours(caster).level == 10 and ours(melee1).level == 5, "and it is drawn in front of them")
+SkyPlatesDB.casterPriority = false
+tick(200)
+check(math.abs(ours(melee1).off) < 0.5 and ours(caster).off > 10, "with the option off the lowest plate stays put")
+check(ours(caster).level == 5, "and nothing is drawn in front")
+SkyPlatesDB.casterPriority = true
+melee1.plate.shown, caster.plate.shown, melee2.plate.shown = false, false, false
 tick(2)
 -- Automatic mode follows what the client allows.
 SkyPlatesDB.stackAuto = true

@@ -10,6 +10,7 @@ Flat, modern-style nameplates for the World of Warcraft 5.4.8 (18414) client, in
 - A cast bar with spell icon, name and time left under every plate; grey when the cast cannot be interrupted.
 - Your debuffs above the plate, with time left and stacks.
 - Quest icons: a sword (kill) or bag (loot) with your progress next to mobs you still need for a quest.
+- Casters first: caster mobs keep their place at the bottom of a stack and are drawn in front of other plates.
 - Target highlight: white border and glow, slightly larger, other plates faded.
 - **Smooth stacking**: plates that would overlap glide apart into a neat stack instead of jumping, and stay clickable where you see them (see the limits below for what that needs).
 
@@ -24,6 +25,7 @@ Options are under Interface > AddOns > SkyPlates, or type `/skyplates`. `/skypla
 These come from the client, not from choices made here.
 
 - **Clicking a stacked plate.** An add-on cannot move the game's own nameplate, only draw over it, and the stock client also stops add-ons from moving a plate's clickable area in combat. The realm's launcher (1.10 or newer) starts the game with that one restriction on nameplates removed. The "Stacking" button has three settings, and until you click it the add-on picks the best one the client allows. *Smooth, add-on*: the add-on spreads the plates into a neat stack, your target's plate never moves and big pulls form columns; with the launcher every plate is clicked where you see it, without it a pushed-up plate is clicked lower down, where the game has it. *Smooth, game stacking*: the game spreads its own plates, so they are always clicked where you see them, and the add-on softens how they move; plates the game stacks off the top of the screen are drawn along the top edge. *Off*: plates overlap.
+- **Casters go by name too.** `SkyPlates/Casters.lua` lists the creatures the realm's database marks as casters (`unit_class` 8). A caster the database has as a warrior is not on it. Rebuild with `python3 tools/gen_casters.py world_dev > SkyPlates/Casters.lua` on the server. With game stacking, casters are only drawn in front; the game decides the order of its own stack.
 - **Quest icons go by name.** A plate carries only a name, so the icons come from `SkyPlates/QuestData.lua`, a list built from the realm's database of which creatures count for each quest objective. Two different creatures with the same name both get the icon. Quests under a collapsed heading in the quest log are not counted. Rebuild the list after database changes with `python3 tools/gen_questdata.py world_dev > SkyPlates/QuestData.lua` on the server.
 - **Debuffs need a look first.** The game only tells add-ons which plate belongs to which unit for your target and your mouseover. A mob's debuffs appear once you have targeted or moused over it, and are then kept up to date from the combat log. Players are matched by name, so theirs appear straight away.
 - **Threat is read from the game's own glow**, so it has the three steps the glow has, not threat percentages.

@@ -54,6 +54,7 @@ ns.defaults = {
     castBar = true,
     castHeight = 10,
     questIcons = true,
+    casterPriority = true,
     auras = true,
     auraSize = 20,
     maxAuras = 5,
@@ -396,6 +397,18 @@ local function ThreatState(v)
     return 1                       -- yellow: high threat, not on you
 end
 
+-- Names of the creatures the world database marks as casters (Casters.lua),
+-- turned into a lookup the first time it is needed.
+local casters
+local function IsCaster(name)
+    if not casters then
+        casters = {}
+        for n in (ns.casterNames or ""):gmatch("[^\r\n]+") do casters[n] = true end
+        ns.casterNames = nil
+    end
+    return casters[name] or false
+end
+
 -- Things that change rarely: name, level, kind, colour, unit GUID, debuffs.
 local function Slow(v, now)
     local r = v.r
@@ -405,6 +418,7 @@ local function Slow(v, now)
         v.guid = nil
         v.label = nil
     end
+    v.caster = db.casterPriority and IsCaster(name)
 
     local cr, cg, cb = v.bHealth:GetStatusBarColor()
     local kind
@@ -585,11 +599,17 @@ local function Fast(v, dt, now)
         v.isTarget, v.hadTarget = isTarget, hasTarget
         v:SetAlpha((hasTarget and not isTarget) and db.nonTargetAlpha or 1)
         v:SetScale(db.scale * (isTarget and db.targetScale or 1))
-        v:SetFrameLevel(isTarget and 20 or 5)
         RingShown(v.glow1, isTarget)
         RingShown(v.glow2, isTarget)
         RingColor(v.border, isTarget and 1 or 0, isTarget and 1 or 0, isTarget and 1 or 0, 1)
         v.nextSlow = 0
+    end
+
+    -- Drawn in front: the target, then casters, then the rest.
+    local level = isTarget and 20 or (v.caster and 10 or 5)
+    if level ~= v.drawLevel then
+        v.drawLevel = level
+        v:SetFrameLevel(level)
     end
 
     local over = v.r.highlight and v.r.highlight:IsShown() and true or false
@@ -613,6 +633,7 @@ end
 
 local function ByHeight(a, b)
     if a.isTarget ~= b.isTarget then return a.isTarget end
+    if a.caster ~= b.caster then return a.caster end
     if a.by ~= b.by then return a.by < b.by end
     return a.id < b.id
 end

@@ -102,6 +102,8 @@ function ns.InitOptions()
     controls[#controls + 1] = st
     Check(panel, "stackFriendly", "Stack friendly plates too",
         "Add-on stacking only. Off: only enemy and neutral plates push each other apart.", x, row())
+    Check(panel, "casterPriority", "Casters first",
+        "Caster mobs keep their place at the bottom of a stack, where the mob is, and other plates are pushed up around them; their plates are also drawn in front of the others. Which mobs are casters comes from the realm's creature data.", x, row())
     Check(panel, "classColors", "Class colours",
         "Enemy players' bars take their class colour, and so do friendly players in your group.", x, row())
     Check(panel, "threatColors", "Threat colours",

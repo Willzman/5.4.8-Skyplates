@@ -2,10 +2,11 @@
 ## Title: SkyPlates
 ## Notes: Flat, modern-style nameplates for the 5.4.8 client: class and threat colours, cast bars, your debuffs, quest icons and smooth stacking.
 ## Author: Willzman
-## Version: 1.5.1
+## Version: 1.6.0
 ## SavedVariables: SkyPlatesDB
 Core.lua
 Auras.lua
+Casters.lua
 QuestData.lua
 Quests.lua
 Options.lua

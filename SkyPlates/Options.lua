@@ -88,7 +88,6 @@ function ns.InitOptions()
         "Shows a cast bar under every plate. Grey means the cast cannot be interrupted.", x, row())
     Check(panel, "auras", "My debuffs",
         "Shows your debuffs above a plate. The game only tells add-ons which plate is which for your target and your mouseover, so a mob's debuffs appear after you have targeted or moused over it.", x, row())
-    Check(panel, "showPercent", "Health percent", "Shows the health percentage on the bar.", x, row())
     Check(panel, "showLevel", "Level", "Shows the level before the name, with + for elites.", x, row())
     Check(panel, "smoothHealth", "Animated health", "The bar slides to its new value instead of jumping.", x, row())
 
@@ -105,6 +104,20 @@ function ns.InitOptions()
         ns.Apply()
     end)
     controls[#controls + 1] = tex
+
+    local hp = CreateFrame("Button", "SkyPlatesOpt_healthText", panel, "UIPanelButtonTemplate")
+    hp:SetPoint("TOPLEFT", tex, "BOTTOMLEFT", 0, -8)
+    hp:SetWidth(230)
+    hp:SetHeight(22)
+    hp.Refresh = function()
+        hp:SetText("Health text: " .. (ns.healthTexts[ns.db.healthText] or ns.healthTexts[1]))
+    end
+    hp:SetScript("OnClick", function()
+        ns.db.healthText = ns.db.healthText % #ns.healthTexts + 1
+        hp.Refresh()
+        ns.Apply()
+    end)
+    controls[#controls + 1] = hp
 
     x, y = 330, -78
     local function srow() y = y - 44 return y + 44 end

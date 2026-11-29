@@ -375,7 +375,7 @@ check(ours(mage).shown and ours(mage).name.text == "Thrall" and not ours(mage).a
 -- Options: every control, the slash command, the dump, a reset.
 check(SkyPlatesOptions and SkyPlatesOptions.refresh, "options panel exists")
 SkyPlatesOptions.refresh()
-for _, key in ipairs({ "stacking", "stackFriendly", "classColors", "threatColors", "castBar", "auras", "showPercent", "showLevel", "smoothHealth" }) do
+for _, key in ipairs({ "stacking", "stackFriendly", "classColors", "threatColors", "castBar", "auras", "showLevel", "smoothHealth" }) do
     local cb = _G["SkyPlatesOpt_" .. key]
     cb:SetChecked(not SkyPlatesDB[key])
     cb.scripts.OnClick(cb)
@@ -391,6 +391,21 @@ for _, key in ipairs({ "scale", "width", "height", "fontSize", "targetScale", "n
     tick(4)
 end
 for _ = 1, 5 do SkyPlatesOpt_texture.scripts.OnClick(SkyPlatesOpt_texture) tick(2) end
+-- Health text: each format in turn, on a mob at 250 of 1000 and a boss-sized one.
+local boss = makePlate("Boss", 1500, 300, 1, 0, 0)
+boss.health:SetMinMaxValues(0, 87400000)
+boss.health:SetValue(43700000)
+local seen = {}
+for _ = 1, 5 do
+    SkyPlatesOpt_healthText.scripts.OnClick(SkyPlatesOpt_healthText)
+    tick(3)
+    seen[SkyPlatesDB.healthText] = { v5.pct.text, ours(boss).pct.text, v5.pct.shown }
+end
+check(seen[1][1] == "25%" and seen[1][2] == "50%", "health text: percent")
+check(seen[2][1] == "250" and seen[2][2] == "43.70M", "health text: current (" .. seen[2][2] .. ")")
+check(seen[3][1] == "250 / 1000" and seen[3][2] == "43.70M / 87.40M", "health text: current / max")
+check(seen[4][1] == "250  25%", "health text: current and percent")
+check(seen[5][3] == false and seen[1][3] == true, "health text: none hides it")
 SlashCmdList.SKYPLATES("")
 SlashCmdList.SKYPLATES("dump")
 check(#SkyPlatesDB.dump > 20, "dump written")

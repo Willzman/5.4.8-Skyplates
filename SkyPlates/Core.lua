@@ -27,13 +27,17 @@ ns.textures = {
     { "Skills",   "Interface\\PaperDollInfoFrame\\UI-Character-Skills-Bar" },
 }
 
+-- What the text on the health bar says.
+ns.healthTexts = { "Percent", "Current", "Current / Max", "Current and percent", "None" }
+local HEALTH_NONE = 5
+
 ns.defaults = {
     scale = 1,
     width = 112,
     height = 12,
     fontSize = 10,
     texture = 1,
-    showPercent = true,
+    healthText = 1,          -- index into ns.healthTexts
     showLevel = false,
     classColors = true,
     threatColors = true,
@@ -144,7 +148,7 @@ local function Style(v)
     v.name:SetWidth(w + 50)
     v.name:SetHeight(db.fontSize + 2)
     v.pct:SetFont(FONT, max(7, db.fontSize - 1), "OUTLINE")
-    if db.showPercent then v.pct:Show() else v.pct:Hide() end
+    if db.healthText ~= HEALTH_NONE then v.pct:Show() else v.pct:Hide() end
 
     v.cast:SetHeight(db.castHeight)
     v.cast:SetStatusBarTexture(tex)
@@ -484,6 +488,21 @@ local function UpdateCast(v)
     end
 end
 
+-- 1234 -> "1234", 45600 -> "45.6k", 1234000 -> "1.23M"
+local function Short(n)
+    if n >= 1e6 then return format("%.2fM", n / 1e6) end
+    if n >= 1e4 then return format("%.1fk", n / 1e3) end
+    return format("%d", n)
+end
+
+local function HealthText(mode, cur, total)
+    local pct = total > 0 and floor(cur / total * 100 + 0.5) or 0
+    if mode == 2 then return Short(cur) end
+    if mode == 3 then return Short(cur) .. " / " .. Short(total) end
+    if mode == 4 then return Short(cur) .. "  " .. pct .. "%" end
+    return pct .. "%"
+end
+
 -- Things that must follow every frame: health, target state, cast bar.
 local function Fast(v, dt, now)
     local hb = v.bHealth
@@ -509,12 +528,10 @@ local function Fast(v, dt, now)
         v.hpNow = cur
         v.health:SetValue(cur)
     end
-    if db.showPercent then
-        local p = mx > mn and floor((val - mn) / (mx - mn) * 100 + 0.5) or 0
-        if p ~= v.pctVal then
-            v.pctVal = p
-            v.pct:SetText(p .. "%")
-        end
+    local mode = db.healthText
+    if mode ~= HEALTH_NONE and val ~= v.pctVal then
+        v.pctVal = val
+        v.pct:SetText(HealthText(mode, val - mn, mx - mn))
     end
 
     -- With a target, the client fades every other plate; the target's plate
@@ -762,6 +779,9 @@ driver:SetScript("OnEvent", function(self, event, arg1, ...)
         if arg1 ~= ADDON then return end
         SkyPlatesDB = SkyPlatesDB or {}
         db = SkyPlatesDB
+        -- 1.0 had an on/off "showPercent" instead of a choice of texts.
+        if db.showPercent == false and db.healthText == nil then db.healthText = HEALTH_NONE end
+        db.showPercent = nil
         for k, val in pairs(ns.defaults) do
             if db[k] == nil then db[k] = val end
         end

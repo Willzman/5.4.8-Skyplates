@@ -4,7 +4,7 @@ Flat, modern-style nameplates for the World of Warcraft 5.4.8 (18414) client, in
 
 ## What it does
 
-- Flat health bars with a border, the name above and the health percentage on the bar.
+- Flat health bars with a border, the name above and health text on the bar: percent, current, current / max, current and percent, or none.
 - Class colours for enemy players, and for friendly players in your group.
 - Threat colours in combat (in a group or with a pet): as a tank, mobs on you are blue and mobs you are losing are yellow; otherwise mobs on you are orange and mobs you are about to pull are yellow.
 - A cast bar with spell icon, name and time left under every plate; grey when the cast cannot be interrupted.

@@ -55,6 +55,9 @@ ns.defaults = {
     castHeight = 10,
     questIcons = true,
     casterPriority = true,
+    fadeDistance = 30,
+    hideDistance = 60,
+    farAlpha = 0.35,
     auras = true,
     auraSize = 20,
     maxAuras = 5,
@@ -429,7 +432,7 @@ local function Slow(v, now)
     elseif abs(cr - cg) < 0.05 and abs(cg - cb) < 0.05 then kind = "tapped"
     else kind = "enemyPlayer" end
     v.kind = kind
-    v.stackable = db.stackFriendly or (kind ~= "friendly" and kind ~= "friendlyPlayer")
+    v.stackable = not v.hiddenFar and (db.stackFriendly or (kind ~= "friendly" and kind ~= "friendlyPlayer"))
 
     local threat = (useThreat and kind == "hostile") and ThreatState(v) or 0
     if kind == "enemyPlayer" then
@@ -597,12 +600,29 @@ local function Fast(v, dt, now)
     local isTarget = hasTarget and v.unitName == targetName and v.plate:GetAlpha() >= 0.99 or false
     if isTarget ~= v.isTarget or hasTarget ~= v.hadTarget then
         v.isTarget, v.hadTarget = isTarget, hasTarget
-        v:SetAlpha((hasTarget and not isTarget) and db.nonTargetAlpha or 1)
         v:SetScale(db.scale * (isTarget and db.targetScale or 1))
         RingShown(v.glow1, isTarget)
         RingShown(v.glow2, isTarget)
         RingColor(v.border, isTarget and 1 or 0, isTarget and 1 or 0, isTarget and 1 or 0, 1)
         v.nextSlow = 0
+    end
+
+    -- How far away the unit is. A game started by the realm's launcher
+    -- (1.11 or newer) keeps the squared distance in the plate's ID; any
+    -- other game leaves it 0 and nothing is faded. Far plates are faded,
+    -- very far ones hidden (and not stacked or clicked); never the target.
+    local d2 = v.plate:GetID() or 0
+    local far = 0
+    if d2 > 0 and not isTarget then
+        if db.hideDistance < 60 and d2 > db.hideDistance * db.hideDistance then far = 2
+        elseif db.fadeDistance < 60 and d2 > db.fadeDistance * db.fadeDistance then far = 1 end
+    end
+    v.far, v.hiddenFar = far ~= 0, far == 2
+    local alpha = (hasTarget and not isTarget) and db.nonTargetAlpha or 1
+    if far == 2 then alpha = 0 elseif far == 1 then alpha = alpha * db.farAlpha end
+    if alpha ~= v.alphaNow then
+        v.alphaNow = alpha
+        v:SetAlpha(alpha)
     end
 
     -- Drawn in front: the target, then casters, then the rest.
@@ -633,6 +653,7 @@ end
 
 local function ByHeight(a, b)
     if a.isTarget ~= b.isTarget then return a.isTarget end
+    if (a.far or false) ~= (b.far or false) then return b.far or false end
     if a.caster ~= b.caster then return a.caster end
     if a.by ~= b.by then return a.by < b.by end
     return a.id < b.id
@@ -720,7 +741,10 @@ end
 local function ClickArea(v, x, y, unit)
     if not v.free then return end
     local l, r, t, b = 0, 0, 0, 0
-    if unit then
+    if v.hiddenFar then
+        -- Nothing to click: the area is turned inside out.
+        l, r = floor(v.plate:GetWidth() or 0) + 1, floor(v.plate:GetWidth() or 0) + 1
+    elseif unit then
         local plate, es = v.plate, v.es
         local pw, ph = (plate:GetWidth() or 0) / 2, (plate:GetHeight() or 0) / 2
         local hw = db.width * unit / 2
@@ -994,12 +1018,12 @@ function ns.Dump()
             local isProt, explicit = plate:IsProtected()
             local l, r, t, b = plate:GetHitRectInsets()
             local x, y = plate:GetCenter()
-            out[#out + 1] = format("click %s free=%s prot=%s/%s off=%.1f,%.1f ins=%s,%s rect=%s,%s,%s,%s at=%.0f,%.0f size=%.0fx%.0f es=%.3f mouse=%s lvl=%s",
+            out[#out + 1] = format("click %s free=%s prot=%s/%s off=%.1f,%.1f ins=%s,%s rect=%s,%s,%s,%s at=%.0f,%.0f size=%.0fx%.0f es=%.3f mouse=%s lvl=%s dist2=%s name=%s caster=%s",
                 tostring(plate:GetName()), tostring(v.free), tostring(isProt), tostring(explicit),
                 v.offX or 0, v.off or 0, tostring(v.insX), tostring(v.insY),
                 tostring(l), tostring(r), tostring(t), tostring(b), x or 0, y or 0,
                 plate:GetWidth() or 0, plate:GetHeight() or 0, plate:GetEffectiveScale(),
-                tostring(plate:IsMouseEnabled()), tostring(plate:GetFrameLevel()))
+                tostring(plate:IsMouseEnabled()), tostring(plate:GetFrameLevel()), tostring(plate:GetID()), tostring(v.unitName), tostring(v.caster))
         end
     end
     out[#out + 1] = "world children=" .. WorldFrame:GetNumChildren() .. " adopted=" .. plateCount

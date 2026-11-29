@@ -10,6 +10,7 @@ Flat, modern-style nameplates for the World of Warcraft 5.4.8 (18414) client, in
 - A cast bar with spell icon, name and time left under every plate; grey when the cast cannot be interrupted.
 - Your debuffs above the plate, with time left and stacks.
 - Quest icons: a sword (kill) or bag (loot) with your progress next to mobs you still need for a quest.
+- Distance: plates of mobs beyond a set distance are faded (30 yards by default), and can be hidden beyond another. Needs the game started from the realm's launcher (1.11 or newer), which makes the game tell add-ons each plate's distance (`plate:GetID()` is the squared distance in yards); otherwise nothing is faded.
 - Casters first: caster mobs keep their place at the bottom of a stack and are drawn in front of other plates.
 - Target highlight: white border and glow, slightly larger, other plates faded.
 - **Smooth stacking**: plates that would overlap glide apart into a neat stack instead of jumping, and stay clickable where you see them (see the limits below for what that needs).

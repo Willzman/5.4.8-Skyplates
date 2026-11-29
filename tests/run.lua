@@ -85,6 +85,7 @@ function Frame:UnregisterEvent(e) self.events[e] = nil end
 function Frame:SetScript(k, f) self.scripts[k] = f end
 function Frame:GetHitRectInsets() local i = self.insets or { 0, 0, 0, 0 } return i[1], i[2], i[3], i[4] end
 function Frame:IsMouseEnabled() return 1 end
+function Frame:GetID() return self.id or 0 end
 function Frame:GetFrameLevel() return self.level or 1 end
 function Frame:IsProtected() return self.protected and 1 or nil, self.protected and 1 or nil end
 function Frame:SetHitRectInsets(l, r, t, b)
@@ -508,6 +509,31 @@ check(ours(caster).level == 5, "and nothing is drawn in front")
 SkyPlatesDB.casterPriority = true
 melee1.plate.shown, caster.plate.shown, melee2.plate.shown = false, false, false
 tick(2)
+
+-- Distance: a launcher client keeps each plate's squared distance in its ID.
+-- Far plates are faded and stack after near ones; very far ones are hidden,
+-- unstacked and unclickable. Without the number nothing changes.
+local near = makePlate("Near Mob", 1650, 560, 1, 0, 0)
+local farMob = makePlate("Far Mob", 1650, 556, 1, 0, 0)
+local unknown = makePlate("Unknown Mob", 150, 620, 1, 0, 0)
+near.plate.id, farMob.plate.id = 20 * 20, 35 * 35
+tick(200)
+local base = ours(unknown).alpha
+check(ours(near).alpha == base, "a plate 20 yards away is not faded")
+check(math.abs(ours(farMob).alpha - base * SkyPlatesDB.farAlpha) < 0.001, "a plate 35 yards away is faded (" .. ours(farMob).alpha .. ")")
+check(math.abs(ours(near).off) < 0.5 and ours(farMob).off > 10, "the near plate keeps its place; the far one moves")
+SkyPlatesDB.hideDistance = 32
+tick(200)
+check(ours(farMob).alpha == 0, "past the hide distance it is not drawn")
+check(farMob.plate.insets[1] + farMob.plate.insets[2] > farMob.plate.width, "and has no click area")
+check(ours(unknown).alpha == base, "a plate with no distance is left alone")
+farMob.plate.id = 20 * 20
+tick(200)
+check(ours(farMob).alpha == base and farMob.plate.insets[1] + farMob.plate.insets[2] < farMob.plate.width, "coming closer brings it back")
+check(ours(farMob).off > 10 or ours(near).off > 10, "and it stacks again")
+SkyPlatesDB.hideDistance = 60
+near.plate.shown, farMob.plate.shown, unknown.plate.shown = false, false, false
+tick(2)
 -- Automatic mode follows what the client allows.
 SkyPlatesDB.stackAuto = true
 ns.unprotected = true
@@ -588,7 +614,7 @@ SkyPlatesOpt_stackMode.scripts.OnClick(SkyPlatesOpt_stackMode)
 tick(60)
 check(SkyPlatesDB.stackMode == 1 and cvars.nameplateMotion == "0", "back to add-on stacking")
 check(ours(far).name.text:find("90") ~= nil, "level shown when enabled (" .. ours(far).name.text .. ")")
-for _, key in ipairs({ "scale", "width", "height", "fontSize", "targetScale", "nonTargetAlpha", "stackSpeed", "stackSpacing", "auraSize" }) do
+for _, key in ipairs({ "scale", "width", "height", "fontSize", "targetScale", "nonTargetAlpha", "fadeDistance", "hideDistance", "farAlpha", "stackSpeed", "stackSpacing", "auraSize" }) do
     local s = _G["SkyPlatesOpt_" .. key]
     s:SetValue(s.max)
     tick(4)

@@ -27,6 +27,15 @@ ns.textures = {
     { "Skills",   "Interface\\PaperDollInfoFrame\\UI-Character-Skills-Bar" },
 }
 
+-- 1: the add-on spreads the plates itself, smoothly; a pushed-up plate is
+--    still clicked where the game put it (the game blocks add-ons from
+--    moving a nameplate's clickable area in combat).
+-- 2: the game spreads its own plates and we follow them: every plate is
+--    clicked where it is seen, but they move the way the game moves them.
+-- 3: plates overlap.
+ns.stackModes = { "Smooth (add-on)", "Game's own (clickable)", "Off (overlap)" }
+local STACK_SMOOTH, STACK_GAME = 1, 2
+
 -- What the text on the health bar says.
 ns.healthTexts = { "Percent", "Current", "Current / Max", "Current and percent", "None" }
 local HEALTH_NONE = 5
@@ -48,7 +57,7 @@ ns.defaults = {
     auras = true,
     auraSize = 20,
     maxAuras = 5,
-    stacking = true,
+    stackMode = 1,           -- index into ns.stackModes
     stackFriendly = false,
     stackSpeed = 10,
     stackSpacing = 4,
@@ -344,8 +353,6 @@ end
 ------------------------------------------------------------------------
 
 local function Reset(v)
-    if v.inset and v.inset ~= 0 then v.plate:SetHitRectInsets(0, 0, 0, 0) end
-    v.inset = nil
     v.guid, v.off, v.hpNow, v.unitName, v.label = nil, nil, nil, nil, nil
     v.isTarget, v.colorKey, v.pctVal, v.kind = nil, nil, nil, nil
     v.casting, v.channel, v.lastCast, v.castSpell, v.castIconTex = nil, nil, nil, nil, nil
@@ -649,7 +656,6 @@ local function OnUpdate(self, dt)
             local x, y = plate:GetCenter()
             if x then
                 local es = plate:GetEffectiveScale()
-                v.es = es
                 v.bx, v.by = x * es, y * es
                 HideClientArt(v)
                 if not v:IsShown() then
@@ -669,13 +675,14 @@ local function OnUpdate(self, dt)
     if n == 0 then return end
 
     local unit = WorldFrame:GetEffectiveScale() * db.scale
-    if db.stacking then
+    local stacking = db.stackMode == STACK_SMOOTH
+    if stacking then
         Stack(n, unit)
     end
     local ease = min(1, dt * db.stackSpeed)
     for i = 1, n do
         local v = active[i]
-        local want = db.stacking and v.want or 0
+        local want = stacking and v.want or 0
         local off = v.off
         if not off then
             off = want                      -- a plate that just appeared starts in place
@@ -685,13 +692,6 @@ local function OnUpdate(self, dt)
             off = off + (want - off) * ease
         end
         v.off = off
-        -- Move the game plate's clickable area up with the plate we draw, so a
-        -- stacked plate is clicked where it is seen.
-        local inset = floor(off / v.es + 0.5)
-        if inset ~= v.inset then
-            v.inset = inset
-            v.plate:SetHitRectInsets(0, 0, -inset, inset)
-        end
         local s = v:GetEffectiveScale()
         v:SetPoint("CENTER", WorldFrame, "BOTTOMLEFT", v.bx / s, (v.by + off) / s)
     end
@@ -705,20 +705,11 @@ local function TrySetCVar(name, value)
     pcall(SetCVar, name, value)
 end
 
--- The add-on needs a few client settings: plates must be allowed to overlap
--- (we do the stacking), enemy players need class-coloured bars, and cast
+-- The add-on needs a few client settings: the game's nameplate motion is
+-- Overlapping unless the game is asked to do the stacking, enemy players need class-coloured bars, and cast
 -- bars must be on for every plate, not only the target's.
 function ns.ApplyCVars()
-    if db.stacking then
-        local ok, current = pcall(GetCVar, "nameplateMotion")
-        if ok and current and current ~= "0" then
-            db.savedMotion = current
-            TrySetCVar("nameplateMotion", "0")
-        end
-    elseif db.savedMotion then
-        TrySetCVar("nameplateMotion", db.savedMotion)
-        db.savedMotion = nil
-    end
+    TrySetCVar("nameplateMotion", db.stackMode == STACK_GAME and "1" or "0")
     if db.classColors then TrySetCVar("ShowClassColorInNameplate", "1") end
     if db.castBar then
         TrySetCVar("ShowVKeyCastbar", "1")
@@ -811,6 +802,9 @@ driver:SetScript("OnEvent", function(self, event, arg1, ...)
         -- 1.0 had an on/off "showPercent" instead of a choice of texts.
         if db.showPercent == false and db.healthText == nil then db.healthText = HEALTH_NONE end
         db.showPercent = nil
+        -- 1.2 and earlier had stacking on/off.
+        if db.stacking == false and db.stackMode == nil then db.stackMode = 3 end
+        db.stacking, db.savedMotion = nil, nil
         for k, val in pairs(ns.defaults) do
             if db[k] == nil then db[k] = val end
         end

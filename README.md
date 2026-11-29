@@ -23,11 +23,11 @@ Options are under Interface > AddOns > SkyPlates, or type `/skyplates`. `/skypla
 
 These come from the client, not from choices made here.
 
-- **Clicking a stacked plate.** An add-on cannot move the game's own nameplate, only draw over it. SkyPlates shifts the game plate's clickable area up to where the stacked plate is drawn.
+- **Clicking a stacked plate.** An add-on cannot move the game's own nameplate or, in combat, its clickable area; it can only draw over it. So the "Stacking" button in the options has three settings. *Smooth*: the add-on spreads the plates and they slide; a plate that was pushed up is still clicked where the game put it, lower down. *Game's own*: the game spreads its plates and the add-on follows them, so every plate is clicked where you see it, but they move the way the game moves them. *Off*: plates overlap.
 - **Quest icons go by name.** A plate carries only a name, so the icons come from `SkyPlates/QuestData.lua`, a list built from the realm's database of which creatures count for each quest objective. Two different creatures with the same name both get the icon. Quests under a collapsed heading in the quest log are not counted. Rebuild the list after database changes with `python3 tools/gen_questdata.py world_dev > SkyPlates/QuestData.lua` on the server.
 - **Debuffs need a look first.** The game only tells add-ons which plate belongs to which unit for your target and your mouseover. A mob's debuffs appear once you have targeted or moused over it, and are then kept up to date from the combat log. Players are matched by name, so theirs appear straight away.
 - **Threat is read from the game's own glow**, so it has the three steps the glow has, not threat percentages.
-- **Client settings it changes:** nameplate motion is set to Overlapping while stacking is on (restored when you turn it off), class colours in nameplates are turned on, and cast bars are turned on for all plates.
+- **Client settings it changes:** nameplate motion is set to Overlapping, or to Stacking when the Stacking option is "Game's own", class colours in nameplates are turned on, and cast bars are turned on for all plates.
 
 ## If something looks wrong
 

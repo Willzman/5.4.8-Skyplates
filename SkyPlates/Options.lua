@@ -76,10 +76,27 @@ function ns.InitOptions()
     local x, y = 16, -62
     local function row(step) y = y - (step or 28) return y + (step or 28) end
 
-    Check(panel, "stacking", "Smooth stacking",
-        "Plates that would overlap slide apart instead of jumping. Sets the game's own nameplate motion to Overlapping while on. You still click a mob where the game puts its plate, which can be a little below a plate that was pushed up.", x, row())
+    local st = CreateFrame("Button", "SkyPlatesOpt_stackMode", panel, "UIPanelButtonTemplate")
+    st:SetPoint("TOPLEFT", panel, "TOPLEFT", x + 4, row() - 2)
+    st:SetWidth(240)
+    st:SetHeight(22)
+    st.Refresh = function()
+        st:SetText("Stacking: " .. (ns.stackModes[ns.db.stackMode] or ns.stackModes[1]))
+    end
+    st:SetScript("OnClick", function()
+        ns.db.stackMode = ns.db.stackMode % #ns.stackModes + 1
+        st.Refresh()
+        ns.Apply()
+    end)
+    st:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:SetText("Smooth: plates slide apart and your target's plate stays put, but a pushed-up plate is still clicked where the game put it, lower down.\n\nGame's own: the game spreads the plates, so every plate is clicked where you see it; they move the way the game moves them.\n\nOff: plates overlap.", nil, nil, nil, nil, true)
+        GameTooltip:Show()
+    end)
+    st:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    controls[#controls + 1] = st
     Check(panel, "stackFriendly", "Stack friendly plates too",
-        "Off: only enemy and neutral plates push each other apart.", x, row())
+        "Smooth stacking only. Off: only enemy and neutral plates push each other apart.", x, row())
     Check(panel, "classColors", "Class colours",
         "Enemy players' bars take their class colour, and so do friendly players in your group.", x, row())
     Check(panel, "threatColors", "Threat colours",

@@ -80,7 +80,6 @@ end
 function Frame:GetCenter() return self.cx, self.cy end
 function Frame:RegisterEvent(e) self.events[e] = true end
 function Frame:UnregisterEvent(e) self.events[e] = nil end
-function Frame:SetHitRectInsets(l, r, t, b) self.insets = { l, r, t, b } end
 function Frame:SetScript(k, f) self.scripts[k] = f end
 
 local StatusBar = setmetatable({}, { __index = Frame })
@@ -251,7 +250,6 @@ fire("ADDON_LOADED", "SkyPlates")
 fire("PLAYER_LOGIN")
 check(cvars.nameplateMotion == "0", "stacking sets nameplateMotion to overlapping")
 check(cvars.showVKeyCastbarOnlyOnTarget == "0", "cast bars on every plate")
-check(SkyPlatesDB.savedMotion == "1", "old nameplateMotion remembered")
 
 -- Five hostile mobs on top of each other, one friendly NPC, one far away.
 local mobs = {}
@@ -280,13 +278,6 @@ check(ours(mobs[1]).health.color[1] > 0.8, "hostile bar is red")
 check(ours(friend).health.color[2] > 0.7, "friendly bar is green")
 check(ours(far).name.text == "Loner", "name copied")
 check(ours(far).pct.text == "100%", "percent shown")
-
--- The clickable area follows the drawn plate.
-for i = 1, 5 do
-    local v, ins = ours(mobs[i]), mobs[i].plate.insets
-    local want = math.floor(v.off + 0.5)
-    check((want == 0 and not ins) or (ins and ins[3] == -want and ins[4] == want), "click area moved with plate " .. i)
-end
 
 -- Smoothness: a plate that has to move does it over several frames.
 mobs[1].plate.cy = 460
@@ -425,13 +416,24 @@ questLog[2].complete = nil
 -- Options: every control, the slash command, the dump, a reset.
 check(SkyPlatesOptions and SkyPlatesOptions.refresh, "options panel exists")
 SkyPlatesOptions.refresh()
-for _, key in ipairs({ "stacking", "stackFriendly", "classColors", "threatColors", "castBar", "auras", "questIcons", "showLevel", "smoothHealth" }) do
+for _, key in ipairs({ "stackFriendly", "classColors", "threatColors", "castBar", "auras", "questIcons", "showLevel", "smoothHealth" }) do
     local cb = _G["SkyPlatesOpt_" .. key]
     cb:SetChecked(not SkyPlatesDB[key])
     cb.scripts.OnClick(cb)
     tick(8)
 end
-check(cvars.nameplateMotion == "1", "turning stacking off restores nameplateMotion")
+-- Stacking modes: game's own (we follow the game's plates exactly), off, smooth again.
+SkyPlatesOpt_stackMode.scripts.OnClick(SkyPlatesOpt_stackMode)
+tick(60)
+check(SkyPlatesDB.stackMode == 2 and cvars.nameplateMotion == "1", "game stacking asks the game to stack")
+for i = 1, 5 do check(math.abs(ours(mobs[i]).off) < 0.01, "game stacking: drawn where the game's plate is") end
+SkyPlatesOpt_stackMode.scripts.OnClick(SkyPlatesOpt_stackMode)
+tick(60)
+check(SkyPlatesDB.stackMode == 3 and cvars.nameplateMotion == "0", "off lets plates overlap")
+for i = 1, 5 do check(math.abs(ours(mobs[i]).off) < 0.01, "off: no offsets") end
+SkyPlatesOpt_stackMode.scripts.OnClick(SkyPlatesOpt_stackMode)
+tick(60)
+check(SkyPlatesDB.stackMode == 1 and cvars.nameplateMotion == "0", "back to smooth")
 check(ours(far).name.text:find("90") ~= nil, "level shown when enabled (" .. ours(far).name.text .. ")")
 for _, key in ipairs({ "scale", "width", "height", "fontSize", "targetScale", "nonTargetAlpha", "stackSpeed", "stackSpacing", "auraSize" }) do
     local s = _G["SkyPlatesOpt_" .. key]

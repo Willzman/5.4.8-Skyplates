@@ -104,6 +104,8 @@ function ns.InitOptions()
         "Add-on stacking only. Off: only enemy and neutral plates push each other apart.", x, row())
     Check(panel, "casterPriority", "Casters first",
         "Caster mobs keep their place at the bottom of a stack, where the mob is, and other plates are pushed up around them; their plates are also drawn in front of the others. Which mobs are casters comes from the realm's creature data.", x, row())
+    Check(panel, "bossIcon", "Boss skull",
+        "Shows a skull before the name of a dungeon or raid boss, and of anything else the game gives a skull instead of a level. Which mobs are dungeon bosses comes from the realm's instance data.", x, row())
     Check(panel, "classColors", "Class colours",
         "Enemy players' bars take their class colour, and so do friendly players in your group.", x, row())
     Check(panel, "threatColors", "Threat colours",
@@ -146,15 +148,16 @@ function ns.InitOptions()
     controls[#controls + 1] = hp
 
     x, y = 330, -70
-    local function srow() y = y - 36 return y + 36 end
+    local function srow() y = y - 33 return y + 33 end
     Slider(panel, "scale", "Scale", "Size of every plate.", x, srow(), 0.6, 2, 0.05, "%.2f")
     Slider(panel, "width", "Width", "Width of the health bar.", x, srow(), 60, 200, 2)
     Slider(panel, "height", "Height", "Height of the health bar.", x, srow(), 6, 30, 1)
     Slider(panel, "fontSize", "Text size", "Size of the name text.", x, srow(), 7, 18, 1)
     Slider(panel, "targetScale", "Target size", "How much bigger your target's plate is.", x, srow(), 1, 1.5, 0.05, "%.2f")
     Slider(panel, "nonTargetAlpha", "Other plates' opacity", "How solid the other plates are while you have a target.", x, srow(), 0.2, 1, 0.05, "%.2f")
+    Slider(panel, "plateRange", "Nameplate range (yards)", "How far away a mob still gets a nameplate. The game's own range is 41 yards. Needs the game started from the realm's launcher (1.12 or newer); otherwise it stays 41. Takes effect once a nameplate is on screen.", x, srow(), 10, 60, 1)
     Slider(panel, "fadeDistance", "Fade beyond (yards)", "Plates of mobs further away than this are faded. Needs the game started from the realm's launcher (1.11 or newer), which tells add-ons how far each plate's mob is; otherwise nothing is faded. At 60 nothing is faded.", x, srow(), 10, 60, 1)
-    Slider(panel, "hideDistance", "Hide beyond (yards)", "Plates of mobs further away than this are not shown and cannot be clicked. The game itself shows no plates past 41 yards. At 60 nothing is hidden.", x, srow(), 10, 60, 1)
+    Slider(panel, "hideDistance", "Hide beyond (yards)", "Plates of mobs further away than this are not shown and cannot be clicked. The game itself shows no plates past the nameplate range above. At 60 nothing is hidden.", x, srow(), 10, 60, 1)
     Slider(panel, "hideHeight", "Hide above/below (yards)", "Plates of mobs more than this far above or below you (on another floor) are not shown and cannot be clicked. Needs the realm's launcher, like the two above. At 31 nothing is hidden.", x, srow(), 3, 31, 1)
     Slider(panel, "farAlpha", "Far plates' opacity", "How solid a faded far plate is.", x, srow(), 0.1, 1, 0.05, "%.2f")
     Slider(panel, "stackSpeed", "Stacking speed", "How fast plates slide apart. Lower is smoother and slower.", x, srow(), 2, 30, 1)

@@ -86,6 +86,7 @@ function Frame:SetScript(k, f) self.scripts[k] = f end
 function Frame:GetHitRectInsets() local i = self.insets or { 0, 0, 0, 0 } return i[1], i[2], i[3], i[4] end
 function Frame:IsMouseEnabled() return 1 end
 function Frame:GetID() return self.id or 0 end
+function Frame:SetID(id) self.id = id end
 function Frame:GetFrameLevel() return self.level or 1 end
 function Frame:IsProtected() return self.protected and 1 or nil, self.protected and 1 or nil end
 function Frame:SetHitRectInsets(l, r, t, b)
@@ -243,7 +244,7 @@ local function makePlate(name, x, y, r, g, b)
     local spell = cast:CreateFontString()
     cast:CreateFontString()                               -- shadow
     return { plate = plate, bar = bar, nameFrame = nameFrame, health = health, cast = cast,
-        threat = threat, highlight = highlight, elite = elite, icon = icon, spell = spell, shield = shield }
+        threat = threat, highlight = highlight, elite = elite, boss = boss, icon = icon, spell = spell, shield = shield }
 end
 
 ------------------------------------------------------------------------
@@ -251,7 +252,7 @@ end
 ------------------------------------------------------------------------
 
 local ns = {}
-for _, file in ipairs({ "Core.lua", "Auras.lua", "Casters.lua", "QuestData.lua", "Quests.lua", "Options.lua" }) do
+for _, file in ipairs({ "Core.lua", "Auras.lua", "Casters.lua", "Bosses.lua", "QuestData.lua", "Quests.lua", "Options.lua" }) do
     assert(loadfile("SkyPlates/" .. file))("SkyPlates", ns)
 end
 
@@ -673,5 +674,35 @@ check(#SkyPlatesDB.dump > 20, "dump written")
 SlashCmdList.SKYPLATES("reset")
 tick(60)
 check(SkyPlatesDB.width == 112 and SkyPlatesDB.stackMode == 2 and cvars.nameplateMotion == "1", "reset restores defaults")
+
+-- Bosses: a skull before the name of a dungeon boss (by name, from the
+-- realm's instance data) and of anything the game itself gives a skull.
+local umbriss = makePlate("General Umbriss", 300, 650, 1, 0, 0)
+local trash = makePlate("Twilight Drake", 500, 650, 1, 0, 0)
+local raidBoss = makePlate("Some Raid Boss", 700, 650, 1, 0, 0)
+local friend = makePlate("General Umbriss", 1100, 650, 0, 1, 0)
+raidBoss.boss.shown = true
+tick(60)
+check(ours(umbriss).name.text:find("Skull", 1, true) ~= nil and ours(umbriss).name.text:find("General Umbriss", 1, true) ~= nil,
+    "a dungeon boss gets a skull before its name (" .. ours(umbriss).name.text .. ")")
+check(ours(trash).name.text == "Twilight Drake", "other mobs do not")
+check(ours(raidBoss).name.text:find("Skull", 1, true) ~= nil, "a unit the game gives a skull gets one")
+check(ours(friend).name.text == "General Umbriss", "a friendly unit with a boss's name does not")
+SkyPlatesDB.bossIcon = false
+ns.Apply()
+tick(60)
+check(ours(umbriss).name.text == "General Umbriss", "with the option off there is no skull")
+SkyPlatesDB.bossIcon = true
+
+-- Nameplate range: handed to the game through WorldFrame's ID.
+ns.Apply()
+check(WorldFrame:GetID() == 41, "the game's own range by default (" .. WorldFrame:GetID() .. ")")
+SkyPlatesDB.plateRange = 55
+ns.Apply()
+check(WorldFrame:GetID() == 55, "the chosen range is handed to the game")
+SkyPlatesDB.plateRange = 500
+ns.Apply()
+check(WorldFrame:GetID() == 41, "a range the game would not take is not handed over")
+SkyPlatesDB.plateRange = 41
 
 print(("ok: %d checks passed, %d client plates"):format(checks, plateNo))

@@ -55,6 +55,8 @@ ns.defaults = {
     castHeight = 10,
     questIcons = true,
     casterPriority = true,
+    bossIcon = true,
+    plateRange = 41,         -- yards; the game's own nameplate range
     fadeDistance = 30,
     hideDistance = 60,
     hideHeight = 10,
@@ -413,6 +415,19 @@ local function IsCaster(name)
     return casters[name] or false
 end
 
+-- Names of the dungeon and raid bosses (Bosses.lua), the same way.
+local bosses
+local function IsBoss(name)
+    if not bosses then
+        bosses = {}
+        for n in (ns.bossNames or ""):gmatch("[^\r\n]+") do bosses[n] = true end
+        ns.bossNames = nil
+    end
+    return bosses[name] or false
+end
+
+local BOSS_ICON = "|TInterface\\TargetingFrame\\UI-TargetingFrame-Skull:%d:%d:0:0|t "
+
 -- Things that change rarely: name, level, kind, colour, unit GUID, debuffs.
 local function Slow(v, now)
     local r = v.r
@@ -470,6 +485,16 @@ local function Slow(v, now)
             if r.elite and r.elite:IsShown() then level = level .. "+" end
             label = format("|cff%02x%02x%02x%s|r %s", lr * 255, lg * 255, lb * 255, level, name)
         end
+    end
+    -- A skull before the name of a boss: a unit the game itself gives a
+    -- skull instead of a level (raid and world bosses), or an enemy with the
+    -- name of a dungeon or raid encounter's boss.
+    local boss = db.bossIcon and ((r.boss and r.boss:IsShown())
+        or (kind ~= "friendly" and kind ~= "friendlyPlayer" and IsBoss(name))) or false
+    v.boss = boss
+    if boss then
+        local size = db.fontSize + 4
+        label = format(BOSS_ICON, size, size) .. label
     end
     if label ~= v.label then
         v.label = label
@@ -971,9 +996,19 @@ function ns.AutoStack()
     end
 end
 
+-- How far away a unit still gets a nameplate. A game started by the realm's
+-- launcher (1.12 or newer) takes that from WorldFrame's ID, the one number an
+-- add-on can set that the game's own code can read; any other game ignores it.
+function ns.ApplyRange()
+    local yards = floor(db.plateRange or 41)
+    if yards < 10 or yards > 60 then yards = 41 end
+    if WorldFrame:GetID() ~= yards then pcall(WorldFrame.SetID, WorldFrame, yards) end
+end
+
 function ns.Apply()
     ns.AutoStack()
     ns.ApplyCVars()
+    ns.ApplyRange()
     ns.QuestsChanged()
     for _, v in pairs(plates) do
         Style(v)
@@ -1083,6 +1118,7 @@ driver:SetScript("OnEvent", function(self, event, arg1, ...)
         self:RegisterEvent("PLAYER_LOGIN")
     elseif event == "PLAYER_LOGIN" then
         ns.ApplyCVars()
+        ns.ApplyRange()
         UpdateRole()
         UpdateRoster()
         ns.InitAuras()

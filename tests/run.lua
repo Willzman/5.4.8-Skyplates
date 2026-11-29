@@ -77,6 +77,8 @@ function Frame:GetScale() return self.scale end
 function Frame:GetEffectiveScale()
     return self.scale * (self.parent and self.parent.GetEffectiveScale and self.parent:GetEffectiveScale() or 1)
 end
+function Frame:GetWidth() return self.width end
+function Frame:GetHeight() return self.height end
 function Frame:GetCenter() return self.cx, self.cy end
 function Frame:RegisterEvent(e) self.events[e] = true end
 function Frame:UnregisterEvent(e) self.events[e] = nil end
@@ -110,6 +112,7 @@ local classes = { Frame = Frame, StatusBar = StatusBar, CheckButton = CheckButto
 
 WorldFrame = new(Frame, "Frame", "WorldFrame")
 UIParent = new(Frame, "Frame", "UIParent")
+WorldFrame.width, WorldFrame.height = 1820, 768
 
 function CreateFrame(kind, name, parent, template)
     local class = assert(classes[kind], "unknown frame type " .. tostring(kind))
@@ -412,6 +415,29 @@ fire("QUEST_LOG_UPDATE")
 tick(10)
 check(not ours(cultist).questKind and not ours(cultist).questIcon.shown, "icon goes when the quest is complete")
 questLog[2].complete = nil
+
+-- A pull too big for one column: twenty-five mobs on one spot near the top of
+-- the screen. Nothing may be drawn above the top edge, and none may overlap.
+local horde = {}
+for i = 1, 25 do horde[i] = makePlate("Add" .. i, 900, 560 + (i % 3), 1, 0, 0) end
+tick(200)
+local spots, columns = {}, {}
+for i = 1, 25 do
+    local v = ours(horde[i])
+    local x, y = v.point[4] * v:GetEffectiveScale(), v.point[5] * v:GetEffectiveScale()
+    check(y <= 768 - 20, "plate " .. i .. " is below the top of the screen (y " .. y .. ")")
+    check(x > 0 and x < 1820, "plate " .. i .. " is on the screen (x " .. x .. ")")
+    columns[math.floor(x + 0.5)] = true
+    for _, s in ipairs(spots) do
+        check(math.abs(s[1] - x) >= 100 or math.abs(s[2] - y) >= 26, "plates " .. i .. " and " .. s[3] .. " do not overlap")
+    end
+    spots[#spots + 1] = { x, y, i }
+end
+local ncol = 0
+for _ in pairs(columns) do ncol = ncol + 1 end
+check(ncol >= 3, "the overflow went into side columns (" .. ncol .. " columns)")
+for i = 1, 25 do horde[i].plate.shown = false end
+tick(2)
 
 -- Options: every control, the slash command, the dump, a reset.
 check(SkyPlatesOptions and SkyPlatesOptions.refresh, "options panel exists")

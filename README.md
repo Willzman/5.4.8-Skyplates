@@ -11,7 +11,7 @@ Flat, modern-style nameplates for the World of Warcraft 5.4.8 (18414) client, in
 - Your debuffs above the plate, with time left and stacks.
 - Quest icons: a sword (kill) or bag (loot) with your progress next to mobs you still need for a quest.
 - Target highlight: white border and glow, slightly larger, other plates faded.
-- **Smooth stacking**: plates that would overlap slide apart instead of jumping, and your target's plate never moves.
+- **Smooth stacking**: plates that would overlap slide apart instead of jumping, and your target's plate never moves. A stack that would climb off the top of the screen starts new columns beside itself instead.
 
 ## Install
 

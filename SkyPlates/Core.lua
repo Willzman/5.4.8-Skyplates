@@ -353,7 +353,7 @@ end
 ------------------------------------------------------------------------
 
 local function Reset(v)
-    v.guid, v.off, v.hpNow, v.unitName, v.label = nil, nil, nil, nil, nil
+    v.guid, v.off, v.offX, v.hpNow, v.unitName, v.label = nil, nil, nil, nil, nil
     v.isTarget, v.colorKey, v.pctVal, v.kind = nil, nil, nil, nil
     v.casting, v.channel, v.lastCast, v.castSpell, v.castIconTex = nil, nil, nil, nil, nil
     v.nextSlow = 0
@@ -604,6 +604,29 @@ end
 -- all others, so it never moves); each later plate is pushed up until it is
 -- clear of every plate already placed. The result is only a wanted offset:
 -- the offset actually drawn eases towards it, which is what makes it smooth.
+-- How far plate p must be pushed up to be clear of every plate placed before
+-- it (active[1..i-1]) when p stands in the column at screen x.
+local function Fit(p, i, x, w, base, castExtra, auraExtra)
+    local off = 0
+    local moved, guard = true, 0
+    while moved and guard < 40 do
+        moved, guard = false, guard + 1
+        for j = 1, i - 1 do
+            local q = active[j]
+            if q.stackable and abs(x - q.px) < w then
+                local need = base + (p.casting and castExtra or 0) + (q.aurasShown and auraExtra or 0)
+                local qy = q.by + q.want
+                local py = p.by + off
+                if py < qy + need and py > qy - need then
+                    off = qy + need - p.by
+                    moved = true
+                end
+            end
+        end
+    end
+    return off
+end
+
 local function Stack(n, unit)
     sort(active, ByHeight)
     local w = db.width * 0.92 * unit
@@ -611,28 +634,36 @@ local function Stack(n, unit)
     local castExtra = (db.castHeight + 3) * unit
     local auraExtra = (db.auraSize * 0.7 + 3) * unit
 
+    -- A stack may not climb off the top of the screen: a plate that would
+    -- starts a new column beside the stack instead (right, then left, up to
+    -- three columns each way), and is held at the top edge if none has room.
+    local scale = WorldFrame:GetEffectiveScale()
+    local screenW = WorldFrame:GetWidth() * scale
+    local top = WorldFrame:GetHeight() * scale - (db.fontSize + db.auraSize * 0.7 + 12) * unit
+    local column = (db.width + 44) * unit
+
     for i = 1, n do
         local p = active[i]
-        local off = 0
+        local off, dx = 0, 0
         if p.stackable and not p.isTarget then
-            local moved, guard = true, 0
-            while moved and guard < 16 do
-                moved, guard = false, guard + 1
-                for j = 1, i - 1 do
-                    local q = active[j]
-                    if q.stackable and abs(p.bx - q.bx) < w then
-                        local need = base + (p.casting and castExtra or 0) + (q.aurasShown and auraExtra or 0)
-                        local qy = q.by + q.want
-                        local py = p.by + off
-                        if py < qy + need and py > qy - need then
-                            off = qy + need - p.by
-                            moved = true
+            off = Fit(p, i, p.bx, w, base, castExtra, auraExtra)
+            if off > 0 and p.by + off > top then
+                local found = false
+                for k = 1, 3 do
+                    for side = 1, -1, -2 do
+                        local x = p.bx + side * k * column
+                        if not found and x > column / 2 and x < screenW - column / 2 then
+                            local o = Fit(p, i, x, w, base, castExtra, auraExtra)
+                            if p.by + o <= top then
+                                off, dx, found = o, side * k * column, true
+                            end
                         end
                     end
                 end
+                if not found then off = max(0, top - p.by) end
             end
         end
-        p.want = off
+        p.want, p.wantX, p.px = off, dx, p.bx + dx
     end
 end
 
@@ -683,17 +714,17 @@ local function OnUpdate(self, dt)
     for i = 1, n do
         local v = active[i]
         local want = stacking and v.want or 0
-        local off = v.off
+        local wantX = stacking and v.wantX or 0
+        local off, offX = v.off, v.offX
         if not off then
-            off = want                      -- a plate that just appeared starts in place
-        elseif abs(want - off) < 0.3 then
-            off = want
+            off, offX = want, wantX         -- a plate that just appeared starts in place
         else
-            off = off + (want - off) * ease
+            if abs(want - off) < 0.3 then off = want else off = off + (want - off) * ease end
+            if abs(wantX - offX) < 0.3 then offX = wantX else offX = offX + (wantX - offX) * ease end
         end
-        v.off = off
+        v.off, v.offX = off, offX
         local s = v:GetEffectiveScale()
-        v:SetPoint("CENTER", WorldFrame, "BOTTOMLEFT", v.bx / s, (v.by + off) / s)
+        v:SetPoint("CENTER", WorldFrame, "BOTTOMLEFT", (v.bx + offX) / s, (v.by + off) / s)
     end
 end
 

@@ -475,26 +475,32 @@ local function Slow(v, now)
         end
     end
 
-    local label = name
-    if db.showLevel then
-        local level = r.level and r.level:GetText()
-        if r.boss and r.boss:IsShown() then level = "??" end
-        if level then
-            local lr, lg, lb = 1, 1, 1
-            if r.level then lr, lg, lb = r.level:GetTextColor() end
-            if r.elite and r.elite:IsShown() then level = level .. "+" end
-            label = format("|cff%02x%02x%02x%s|r %s", lr * 255, lg * 255, lb * 255, level, name)
-        end
-    end
-    -- A skull before the name of a boss: a unit the game itself gives a
-    -- skull instead of a level (raid and world bosses), or an enemy with the
-    -- name of a dungeon or raid encounter's boss.
-    local boss = db.bossIcon and ((r.boss and r.boss:IsShown())
+    -- A boss: a unit the game itself gives a skull instead of a level (raid
+    -- and world bosses), or an enemy with the name of a dungeon or raid
+    -- encounter's boss. Its plate reads level, skull, name, also with the
+    -- level option off: "87+" for a dungeon boss, "??" for a raid boss.
+    local skull = r.boss and r.boss:IsShown()
+    local boss = db.bossIcon and (skull
         or (kind ~= "friendly" and kind ~= "friendlyPlayer" and IsBoss(name))) or false
     v.boss = boss
+
+    local label = name
     if boss then
         local size = db.fontSize + 4
         label = format(BOSS_ICON, size, size) .. label
+    end
+    if db.showLevel or boss then
+        local level = r.level and r.level:GetText()
+        local lr, lg, lb = 1, 1, 1
+        if skull then
+            level, lr, lg, lb = "??", 1, 0.1, 0.1
+        elseif r.level then
+            lr, lg, lb = r.level:GetTextColor()
+        end
+        if level then
+            if r.elite and r.elite:IsShown() then level = level .. "+" end
+            label = format("|cff%02x%02x%02x%s|r %s", lr * 255, lg * 255, lb * 255, level, label)
+        end
     end
     if label ~= v.label then
         v.label = label

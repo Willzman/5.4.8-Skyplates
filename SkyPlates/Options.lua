@@ -105,7 +105,7 @@ function ns.InitOptions()
     Check(panel, "casterPriority", "Casters first",
         "Caster mobs keep their place at the bottom of a stack, where the mob is, and other plates are pushed up around them; their plates are also drawn in front of the others. Which mobs are casters comes from the realm's creature data.", x, row())
     Check(panel, "bossIcon", "Boss skull",
-        "Shows a skull before the name of a dungeon or raid boss, and of anything else the game gives a skull instead of a level. Which mobs are dungeon bosses comes from the realm's instance data.", x, row())
+        "Shows the level and a skull before the name of a dungeon or raid boss (?? for a raid boss, which has no level), also with Level off. Which mobs are dungeon bosses comes from the realm's instance data.", x, row())
     Check(panel, "classColors", "Class colours",
         "Enemy players' bars take their class colour, and so do friendly players in your group.", x, row())
     Check(panel, "threatColors", "Threat colours",

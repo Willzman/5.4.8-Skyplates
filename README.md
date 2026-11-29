@@ -12,7 +12,7 @@ Flat, modern-style nameplates for the World of Warcraft 5.4.8 (18414) client, in
 - Quest icons: a sword (kill) or bag (loot) with your progress next to mobs you still need for a quest.
 - Distance: plates of mobs beyond a set distance fade out (30 yards by default), can be hidden beyond another, and are hidden when the mob is on a floor above or below you (more than 10 yards up or down by default). Your debuffs also show on every plate straight away, not only after you target the mob. Both need the game started from the realm's launcher (1.11 or newer), which makes the game tell add-ons, through `plate:GetID()`, each plate's distance (`id % 64`, yards), height difference (`floor(id / 64) % 32`) and unit (`floor(id / 2048)`, the last 20 bits of its GUID); otherwise nothing is faded and debuffs appear after targeting.
 - Casters first: caster mobs keep their place at the bottom of a stack and are drawn in front of other plates.
-- Bosses: a skull before the name of a dungeon or raid boss.
+- Bosses: the level and a skull before the name of a dungeon or raid boss (`87+` for a dungeon boss, `??` for a raid boss), also with the level option off.
 - Nameplate range: a slider for how far away a mob still gets a nameplate, 10 to 60 yards (the game's own is 41). Needs the realm's launcher (1.12 or newer): the add-on hands the number to the game with `WorldFrame:SetID(yards)`, which only a game started by that launcher reads. It takes effect once a nameplate is on screen.
 - Target highlight: white border and glow, slightly larger, other plates faded.
 - **Smooth stacking**: plates that would overlap glide apart into a neat stack instead of jumping, and stay clickable where you see them (see the limits below for what that needs).

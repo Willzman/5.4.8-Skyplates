@@ -686,6 +686,8 @@ tick(60)
 check(ours(umbriss).name.text:find("Skull", 1, true) ~= nil and ours(umbriss).name.text:find("General Umbriss", 1, true) ~= nil,
     "a dungeon boss gets a skull before its name (" .. ours(umbriss).name.text .. ")")
 check(ours(trash).name.text == "Twilight Drake", "other mobs do not")
+check(ours(umbriss).name.text:find("^|cff%x+90|r |T") ~= nil, "its level comes first, with the level option off (" .. ours(umbriss).name.text .. ")")
+check(ours(raidBoss).name.text:find("^|cff%x+%?%?|r |T") ~= nil, "a raid boss reads ?? then the skull (" .. ours(raidBoss).name.text .. ")")
 check(ours(raidBoss).name.text:find("Skull", 1, true) ~= nil, "a unit the game gives a skull gets one")
 check(ours(friend).name.text == "General Umbriss", "a friendly unit with a boss's name does not")
 SkyPlatesDB.bossIcon = false

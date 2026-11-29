@@ -476,6 +476,30 @@ for i = 1, 5 do
     local x = drawn(mobs[i])
     check(math.abs(x - mobs[i].plate.cx) < 0.01, "a camera turn is followed without lag")
 end
+-- The game stacks three plates off the top of the screen: ours stay in view,
+-- side by side along the top edge, and return when the game brings them back.
+local home = {}
+for i = 1, 3 do home[i] = mobs[i].plate.cy mobs[i].plate.cy = 800 + i * 30 end
+tick(120)
+local xs = {}
+for i = 1, 3 do
+    local x, y = drawn(mobs[i])
+    check(y <= 768 - 20 and y > 700, "a plate the game put off screen is drawn at the top edge (y " .. y .. ")")
+    xs[i] = x
+end
+table.sort(xs)
+check(xs[2] - xs[1] >= 150 and xs[3] - xs[2] >= 150, "plates along the top edge are side by side")
+local _, onscreen = drawn(mobs[4])
+check(math.abs(onscreen - mobs[4].plate.cy) < 0.01, "plates still on screen are untouched")
+for i = 1, 3 do mobs[i].plate.cy = home[i] end
+tick(1)
+local _, back = drawn(mobs[1])
+check(back > home[1] + 50, "coming back on screen, it glides down rather than jumping")
+tick(150)
+for i = 1, 3 do
+    local x, y = drawn(mobs[i])
+    check(math.abs(x - mobs[i].plate.cx) < 0.01 and math.abs(y - mobs[i].plate.cy) < 0.01, "and ends exactly on the game's plate")
+end
 SkyPlatesOpt_stackMode.scripts.OnClick(SkyPlatesOpt_stackMode)
 tick(60)
 check(SkyPlatesDB.stackMode == 3 and cvars.nameplateMotion == "0", "off lets plates overlap")

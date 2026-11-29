@@ -673,7 +673,12 @@ end
 -- since the last frame is split in two: the part every plate shares (the
 -- camera turning, taken as the median movement) is followed at once, and the
 -- rest (the game shoving this one plate) is eased in over a few frames.
-local moveX, moveY = {}, {}
+local moveX, moveY, overTop = {}, {}, {}
+
+local function ByScreenX(a, b)
+    if a.bx ~= b.bx then return a.bx < b.bx end
+    return a.id < b.id
+end
 
 local function Median(t, m)
     for i = #t, m + 1, -1 do t[i] = nil end
@@ -684,7 +689,7 @@ local function Median(t, m)
     return t[h]
 end
 
-local function Follow(n, ease)
+local function Follow(n, ease, unit)
     local m = 0
     for i = 1, n do
         local v = active[i]
@@ -695,19 +700,57 @@ local function Follow(n, ease)
     end
     local sharedX, sharedY = Median(moveX, m), Median(moveY, m)
 
+    -- The game happily stacks plates off the top of the screen. Those cannot
+    -- be clicked wherever we draw them, so they are at least kept in view:
+    -- lined up along the top edge, left to right in the order the game has them.
+    local scale = WorldFrame:GetEffectiveScale()
+    local top = WorldFrame:GetHeight() * scale - (db.fontSize + db.auraSize * 0.7 + 12) * unit
+    local column = (db.width + 44) * unit
+    local screenW = WorldFrame:GetWidth() * scale
+    local over = 0
+
     for i = 1, n do
         local v = active[i]
-        local ex, ey = v.offX or 0, v.off or 0
-        if v.lastBx then
-            ex = ex - (v.bx - v.lastBx - sharedX)
-            ey = ey - (v.by - v.lastBy - sharedY)
+        if v.by > top then
+            over = over + 1
+            overTop[over] = v
+        else
+            local ex, ey = v.offX or 0, v.off or 0
+            if v.lastBx then
+                ex = ex - (v.bx - v.lastBx - sharedX)
+                ey = ey - (v.by - v.lastBy - sharedY)
+            end
+            ex = abs(ex) < 0.3 and 0 or max(-200, min(200, ex * (1 - ease)))
+            ey = abs(ey) < 0.3 and 0 or max(-200, min(200, ey * (1 - ease)))
+            v.offX, v.off = ex, ey
         end
-        ex = abs(ex) < 0.3 and 0 or max(-200, min(200, ex * (1 - ease)))
-        ey = abs(ey) < 0.3 and 0 or max(-200, min(200, ey * (1 - ease)))
-        v.offX, v.off = ex, ey
+    end
+
+    for i = #overTop, over + 1, -1 do overTop[i] = nil end
+    if over > 0 then
+        sort(overTop, ByScreenX)
+        local nextX = column / 2
+        for i = 1, over do
+            local v = overTop[i]
+            local x = min(max(v.bx, nextX), screenW - column / 2)
+            nextX = x + column
+            if v.lastBx then
+                -- Glide from where it was drawn last frame.
+                local wasX, wasY = v.lastBx + (v.offX or 0), v.lastBy + (v.off or 0)
+                x = abs(x - wasX) < 0.3 and x or wasX + (x - wasX) * ease
+                local y = abs(top - wasY) < 0.3 and top or wasY + (top - wasY) * ease
+                v.offX, v.off = x - v.bx, y - v.by
+            else
+                v.offX, v.off = x - v.bx, top - v.by
+            end
+        end
+    end
+
+    for i = 1, n do
+        local v = active[i]
         v.lastBx, v.lastBy = v.bx, v.by
         local s = v:GetEffectiveScale()
-        v:SetPoint("CENTER", WorldFrame, "BOTTOMLEFT", (v.bx + ex) / s, (v.by + ey) / s)
+        v:SetPoint("CENTER", WorldFrame, "BOTTOMLEFT", (v.bx + v.offX) / s, (v.by + v.off) / s)
     end
 end
 
@@ -756,7 +799,7 @@ local function OnUpdate(self, dt)
     end
     local ease = min(1, dt * db.stackSpeed)
     if db.stackMode == STACK_GAME then
-        Follow(n, ease)
+        Follow(n, ease, unit)
         return
     end
     for i = 1, n do

@@ -83,6 +83,11 @@ function Frame:GetCenter() return self.cx, self.cy end
 function Frame:RegisterEvent(e) self.events[e] = true end
 function Frame:UnregisterEvent(e) self.events[e] = nil end
 function Frame:SetScript(k, f) self.scripts[k] = f end
+function Frame:IsProtected() return self.protected and 1 or nil, self.protected and 1 or nil end
+function Frame:SetHitRectInsets(l, r, t, b)
+    assert(not self.protected, "blocked: SetHitRectInsets on a protected frame")
+    self.insets = { l, r, t, b }
+end
 
 local StatusBar = setmetatable({}, { __index = Frame })
 function StatusBar:SetStatusBarTexture(t) self.sbtex = t end
@@ -204,10 +209,12 @@ end
 
 -- A client nameplate with the 5.4.8 layout.
 local plateNo = 0
+local platesProtected = true   -- the stock client; false imitates the launcher's patch
 local function makePlate(name, x, y, r, g, b)
     plateNo = plateNo + 1
     local plate = new(Frame, "Frame", "NamePlate" .. plateNo, WorldFrame)
     plate.cx, plate.cy = x, y
+    plate.protected = platesProtected
     local bar = new(Frame, "Frame", nil, plate)
     local nameFrame = new(Frame, "Frame", nil, plate)
     local health = new(StatusBar, "StatusBar", nil, bar)
@@ -249,7 +256,7 @@ local function check(cond, what)
     if not cond then error("FAILED: " .. what, 2) end
 end
 
-SkyPlatesDB = { stackMode = 1 }   -- most of the run tests the add-on's own stacking
+SkyPlatesDB = { stackMode = 1, stackAuto = false }   -- most of the run tests the add-on's own stacking
 fire("ADDON_LOADED", "SkyPlates")
 fire("PLAYER_LOGIN")
 check(cvars.nameplateMotion == "0", "stacking sets nameplateMotion to overlapping")
@@ -439,6 +446,41 @@ for _ in pairs(columns) do ncol = ncol + 1 end
 check(ncol >= 3, "the overflow went into side columns (" .. ncol .. " columns)")
 for i = 1, 25 do horde[i].plate.shown = false end
 tick(2)
+
+-- A client started by the launcher: nameplates are not protected, so in the
+-- add-on's own stacking the clickable area follows each drawn plate.
+check(ns.unprotected == false, "stock client noticed: plates are protected")
+check(mobs[1].plate.insets == nil, "and their click areas are never touched")
+platesProtected = false
+local free = {}
+for i = 1, 6 do free[i] = makePlate("Free" .. i, 300, 200 + i, 1, 0, 0) end
+tick(200)
+local shifted = 0
+for i = 1, 6 do
+    local v, ins = ours(free[i]), free[i].plate.insets
+    local wantY, wantX = math.floor(v.off + 0.5), math.floor(v.offX + 0.5)
+    if wantY ~= 0 then shifted = shifted + 1 end
+    check(ins and ins[1] == wantX and ins[2] == -wantX and ins[3] == -wantY and ins[4] == wantY,
+        "click area of plate " .. i .. " is where the plate is drawn")
+end
+check(shifted == 5, "five of the six were pushed up (" .. shifted .. ")")
+free[6].plate.shown = false
+tick(2)
+local ins = free[6].plate.insets
+check(ins[1] == 0 and ins[3] == 0 and ins[4] == 0, "a plate that goes away gets its click area back")
+for i = 1, 5 do free[i].plate.shown = false end
+tick(2)
+-- Automatic mode follows what the client allows.
+SkyPlatesDB.stackAuto = true
+ns.unprotected = true
+ns.AutoStack()
+check(SkyPlatesDB.stackMode == 1 and cvars.nameplateMotion == "0", "automatic: add-on stacking on a launcher client")
+ns.unprotected = false
+ns.AutoStack()
+check(SkyPlatesDB.stackMode == 2 and cvars.nameplateMotion == "1", "automatic: game stacking on a stock client")
+SkyPlatesDB.stackAuto, SkyPlatesDB.stackMode = false, 1
+ns.Apply()
+platesProtected = true
 
 -- Options: every control, the slash command, the dump, a reset.
 check(SkyPlatesOptions and SkyPlatesOptions.refresh, "options panel exists")

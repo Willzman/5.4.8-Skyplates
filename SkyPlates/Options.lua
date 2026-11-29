@@ -81,16 +81,21 @@ function ns.InitOptions()
     st:SetWidth(240)
     st:SetHeight(22)
     st.Refresh = function()
-        st:SetText("Stacking: " .. (ns.stackModes[ns.db.stackMode] or ns.stackModes[1]))
+        local name = ns.stackModes[ns.db.stackMode] or ns.stackModes[1]
+        if ns.db.stackMode == 1 then
+            name = name .. (ns.unprotected and " (clickable)" or " (click lower)")
+        end
+        st:SetText("Stacking: " .. name)
     end
     st:SetScript("OnClick", function()
+        ns.db.stackAuto = false
         ns.db.stackMode = ns.db.stackMode % #ns.stackModes + 1
         st.Refresh()
         ns.Apply()
     end)
     st:SetScript("OnEnter", function(self)
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-        GameTooltip:SetText("Smooth and clickable: the game spreads the plates, so every plate is clicked where you see it, and the add-on softens the way they move. Stacking speed sets how soft.\n\nSmooth, add-on: the add-on spreads the plates itself and your target's plate stays put, but a pushed-up plate is clicked lower down, where the game has it.\n\nOff: plates overlap.", nil, nil, nil, nil, true)
+        GameTooltip:SetText("Smooth, add-on: the add-on spreads the plates into a neat stack and your target's plate stays put. Started from the realm's launcher (1.10 or newer), every plate is clicked where you see it. Without it, the game does not let an add-on move a plate's click area in combat, so a pushed-up plate is clicked lower down, where the game has it.\n\nSmooth, game stacking: the game spreads the plates and the add-on softens how they move; always clickable where you see them.\n\nOff: plates overlap.\n\nUntil you click this button the add-on picks for you.", nil, nil, nil, nil, true)
         GameTooltip:Show()
     end)
     st:SetScript("OnLeave", function() GameTooltip:Hide() end)

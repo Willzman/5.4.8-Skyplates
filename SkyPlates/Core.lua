@@ -33,7 +33,7 @@ ns.textures = {
 -- 2: the game spreads its own plates, so every plate is clicked where it
 --    is, and we ease our plate towards the game's.
 -- 3: plates overlap.
-ns.stackModes = { "Smooth, add-on (click lower)", "Smooth and clickable", "Off (overlap)" }
+ns.stackModes = { "Smooth, add-on", "Smooth, game stacking", "Off (overlap)" }
 local STACK_SMOOTH, STACK_GAME = 1, 2
 
 -- What the text on the health bar says.
@@ -58,6 +58,7 @@ ns.defaults = {
     auraSize = 20,
     maxAuras = 5,
     stackMode = 2,           -- index into ns.stackModes
+    stackAuto = true,        -- pick the mode from what the client allows, until the player picks one
     stackFriendly = false,
     stackSpeed = 10,
     stackSpacing = 4,
@@ -309,7 +310,17 @@ local function Adopt(plate)
         if not IsType(r[key], "Texture") then r[key] = nil end
     end
 
-    plates[plate] = Build(plate, bHealth, bCast, r, barFrame, nameFrame)
+    local v = Build(plate, bHealth, bCast, r, barFrame, nameFrame)
+    plates[plate] = v
+
+    -- The stock client makes nameplates protected, so an add-on may not
+    -- touch them in combat. The realm's launcher starts the game with that
+    -- taken out; then a plate's clickable area can follow the plate we draw.
+    v.free = not plate:IsProtected()
+    if ns.unprotected == nil then
+        ns.unprotected = v.free
+        ns.AutoStack()
+    end
 end
 
 local function LooksLikePlate(f)
@@ -353,6 +364,10 @@ end
 ------------------------------------------------------------------------
 
 local function Reset(v)
+    if v.free and ((v.insX or 0) ~= 0 or (v.insY or 0) ~= 0) then
+        v.plate:SetHitRectInsets(0, 0, 0, 0)
+    end
+    v.insX, v.insY = nil, nil
     v.lastBx = nil
     v.guid, v.off, v.offX, v.hpNow, v.unitName, v.label = nil, nil, nil, nil, nil
     v.isTarget, v.colorKey, v.pctVal, v.kind = nil, nil, nil, nil
@@ -673,6 +688,18 @@ end
 -- since the last frame is split in two: the part every plate shares (the
 -- camera turning, taken as the median movement) is followed at once, and the
 -- rest (the game shoving this one plate) is eased in over a few frames.
+-- Moves the game plate's clickable area by the same amount as the plate we
+-- draw (screen units), so a stacked plate is clicked where it is seen. Only
+-- on a client that lets add-ons do this in combat (see Adopt).
+local function ClickArea(v, x, y)
+    if not v.free then return end
+    x, y = floor(x / v.es + 0.5), floor(y / v.es + 0.5)
+    if x ~= v.insX or y ~= v.insY then
+        v.insX, v.insY = x, y
+        v.plate:SetHitRectInsets(x, -x, -y, y)
+    end
+end
+
 local moveX, moveY, overTop = {}, {}, {}
 
 local function ByScreenX(a, b)
@@ -749,6 +776,7 @@ local function Follow(n, ease, unit)
     for i = 1, n do
         local v = active[i]
         v.lastBx, v.lastBy = v.bx, v.by
+        ClickArea(v, 0, 0)
         local s = v:GetEffectiveScale()
         v:SetPoint("CENTER", WorldFrame, "BOTTOMLEFT", (v.bx + v.offX) / s, (v.by + v.off) / s)
     end
@@ -774,6 +802,7 @@ local function OnUpdate(self, dt)
             local x, y = plate:GetCenter()
             if x then
                 local es = plate:GetEffectiveScale()
+                v.es = es
                 v.bx, v.by = x * es, y * es
                 HideClientArt(v)
                 if not v:IsShown() then
@@ -815,6 +844,7 @@ local function OnUpdate(self, dt)
             if abs(wantX - offX) < 0.3 then offX = wantX else offX = offX + (wantX - offX) * ease end
         end
         v.off, v.offX = off, offX
+        ClickArea(v, stacking and wantX or 0, stacking and want or 0)
         local s = v:GetEffectiveScale()
         v:SetPoint("CENTER", WorldFrame, "BOTTOMLEFT", (v.bx + offX) / s, (v.by + off) / s)
     end
@@ -841,7 +871,19 @@ function ns.ApplyCVars()
     end
 end
 
+-- Until the player chooses a stacking mode: the add-on's own stacking where
+-- the client lets plates stay clickable under it, the game's otherwise.
+function ns.AutoStack()
+    if not db.stackAuto or ns.unprotected == nil then return end
+    local mode = ns.unprotected and STACK_SMOOTH or STACK_GAME
+    if db.stackMode ~= mode then
+        db.stackMode = mode
+        ns.ApplyCVars()
+    end
+end
+
 function ns.Apply()
+    ns.AutoStack()
     ns.ApplyCVars()
     ns.QuestsChanged()
     for _, v in pairs(plates) do

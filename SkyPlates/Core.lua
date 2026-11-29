@@ -498,7 +498,7 @@ local function Slow(v, now)
             lr, lg, lb = r.level:GetTextColor()
         end
         if level then
-            if r.elite and r.elite:IsShown() then level = level .. "+" end
+            if not skull and r.elite and r.elite:IsShown() then level = level .. "+" end
             label = format("|cff%02x%02x%02x%s|r %s", lr * 255, lg * 255, lb * 255, level, label)
         end
     end

@@ -681,7 +681,7 @@ local umbriss = makePlate("General Umbriss", 300, 650, 1, 0, 0)
 local trash = makePlate("Twilight Drake", 500, 650, 1, 0, 0)
 local raidBoss = makePlate("Some Raid Boss", 700, 650, 1, 0, 0)
 local friend = makePlate("General Umbriss", 1100, 650, 0, 1, 0)
-raidBoss.boss.shown = true
+raidBoss.boss.shown, raidBoss.elite.shown = true, true
 tick(60)
 check(ours(umbriss).name.text:find("Skull", 1, true) ~= nil and ours(umbriss).name.text:find("General Umbriss", 1, true) ~= nil,
     "a dungeon boss gets a skull before its name (" .. ours(umbriss).name.text .. ")")

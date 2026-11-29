@@ -11,7 +11,7 @@ Flat, modern-style nameplates for the World of Warcraft 5.4.8 (18414) client, in
 - Your debuffs above the plate, with time left and stacks.
 - Quest icons: a sword (kill) or bag (loot) with your progress next to mobs you still need for a quest.
 - Target highlight: white border and glow, slightly larger, other plates faded.
-- **Smooth stacking**: plates that would overlap slide apart instead of jumping, and your target's plate never moves. A stack that would climb off the top of the screen starts new columns beside itself instead.
+- **Smooth stacking**: plates that would overlap glide apart instead of jumping, and stay clickable where you see them.
 
 ## Install
 
@@ -23,11 +23,11 @@ Options are under Interface > AddOns > SkyPlates, or type `/skyplates`. `/skypla
 
 These come from the client, not from choices made here.
 
-- **Clicking a stacked plate.** An add-on cannot move the game's own nameplate or, in combat, its clickable area; it can only draw over it. So the "Stacking" button in the options has three settings. *Smooth*: the add-on spreads the plates and they slide; a plate that was pushed up is still clicked where the game put it, lower down. *Game's own*: the game spreads its plates and the add-on follows them, so every plate is clicked where you see it, but they move the way the game moves them. *Off*: plates overlap.
+- **Clicking a stacked plate.** An add-on cannot move the game's own nameplate or, in combat, its clickable area; it can only draw over it. So the "Stacking" button in the options has three settings. *Smooth and clickable* (the default): the game spreads its own plates, so every plate is clicked where you see it, and the add-on softens how they move (a plate the game shoves aside glides there; camera turns are followed at once). *Smooth, add-on*: the add-on spreads the plates itself, your target's plate never moves and big stacks form columns, but a pushed-up plate is still clicked where the game has it, lower down. *Off*: plates overlap.
 - **Quest icons go by name.** A plate carries only a name, so the icons come from `SkyPlates/QuestData.lua`, a list built from the realm's database of which creatures count for each quest objective. Two different creatures with the same name both get the icon. Quests under a collapsed heading in the quest log are not counted. Rebuild the list after database changes with `python3 tools/gen_questdata.py world_dev > SkyPlates/QuestData.lua` on the server.
 - **Debuffs need a look first.** The game only tells add-ons which plate belongs to which unit for your target and your mouseover. A mob's debuffs appear once you have targeted or moused over it, and are then kept up to date from the combat log. Players are matched by name, so theirs appear straight away.
 - **Threat is read from the game's own glow**, so it has the three steps the glow has, not threat percentages.
-- **Client settings it changes:** nameplate motion is set to Overlapping, or to Stacking when the Stacking option is "Game's own", class colours in nameplates are turned on, and cast bars are turned on for all plates.
+- **Client settings it changes:** nameplate motion is set to Stacking for "Smooth and clickable" and to Overlapping otherwise, class colours in nameplates are turned on, and cast bars are turned on for all plates.
 
 ## If something looks wrong
 

@@ -27,13 +27,13 @@ ns.textures = {
     { "Skills",   "Interface\\PaperDollInfoFrame\\UI-Character-Skills-Bar" },
 }
 
--- 1: the add-on spreads the plates itself, smoothly; a pushed-up plate is
---    still clicked where the game put it (the game blocks add-ons from
---    moving a nameplate's clickable area in combat).
--- 2: the game spreads its own plates and we follow them: every plate is
---    clicked where it is seen, but they move the way the game moves them.
+-- 1: the add-on spreads the plates itself; a pushed-up plate is still
+--    clicked where the game put it (the game blocks add-ons from moving a
+--    nameplate's clickable area in combat).
+-- 2: the game spreads its own plates, so every plate is clicked where it
+--    is, and we ease our plate towards the game's.
 -- 3: plates overlap.
-ns.stackModes = { "Smooth (add-on)", "Game's own (clickable)", "Off (overlap)" }
+ns.stackModes = { "Smooth, add-on (click lower)", "Smooth and clickable", "Off (overlap)" }
 local STACK_SMOOTH, STACK_GAME = 1, 2
 
 -- What the text on the health bar says.
@@ -57,7 +57,7 @@ ns.defaults = {
     auras = true,
     auraSize = 20,
     maxAuras = 5,
-    stackMode = 1,           -- index into ns.stackModes
+    stackMode = 2,           -- index into ns.stackModes
     stackFriendly = false,
     stackSpeed = 10,
     stackSpacing = 4,
@@ -353,6 +353,7 @@ end
 ------------------------------------------------------------------------
 
 local function Reset(v)
+    v.lastBx = nil
     v.guid, v.off, v.offX, v.hpNow, v.unitName, v.label = nil, nil, nil, nil, nil
     v.isTarget, v.colorKey, v.pctVal, v.kind = nil, nil, nil, nil
     v.casting, v.channel, v.lastCast, v.castSpell, v.castIconTex = nil, nil, nil, nil, nil
@@ -667,6 +668,49 @@ local function Stack(n, unit)
     end
 end
 
+-- "Smooth and clickable": the game stacks its own plates, so each one is
+-- clicked where it is; we only soften how they get there. A plate's movement
+-- since the last frame is split in two: the part every plate shares (the
+-- camera turning, taken as the median movement) is followed at once, and the
+-- rest (the game shoving this one plate) is eased in over a few frames.
+local moveX, moveY = {}, {}
+
+local function Median(t, m)
+    for i = #t, m + 1, -1 do t[i] = nil end
+    if m == 0 then return 0 end
+    sort(t)
+    local h = floor((m + 1) / 2)
+    if m % 2 == 0 then return (t[h] + t[h + 1]) / 2 end
+    return t[h]
+end
+
+local function Follow(n, ease)
+    local m = 0
+    for i = 1, n do
+        local v = active[i]
+        if v.lastBx then
+            m = m + 1
+            moveX[m], moveY[m] = v.bx - v.lastBx, v.by - v.lastBy
+        end
+    end
+    local sharedX, sharedY = Median(moveX, m), Median(moveY, m)
+
+    for i = 1, n do
+        local v = active[i]
+        local ex, ey = v.offX or 0, v.off or 0
+        if v.lastBx then
+            ex = ex - (v.bx - v.lastBx - sharedX)
+            ey = ey - (v.by - v.lastBy - sharedY)
+        end
+        ex = abs(ex) < 0.3 and 0 or max(-200, min(200, ex * (1 - ease)))
+        ey = abs(ey) < 0.3 and 0 or max(-200, min(200, ey * (1 - ease)))
+        v.offX, v.off = ex, ey
+        v.lastBx, v.lastBy = v.bx, v.by
+        local s = v:GetEffectiveScale()
+        v:SetPoint("CENTER", WorldFrame, "BOTTOMLEFT", (v.bx + ex) / s, (v.by + ey) / s)
+    end
+end
+
 local function OnUpdate(self, dt)
     local now = GetTime()
 
@@ -711,8 +755,13 @@ local function OnUpdate(self, dt)
         Stack(n, unit)
     end
     local ease = min(1, dt * db.stackSpeed)
+    if db.stackMode == STACK_GAME then
+        Follow(n, ease)
+        return
+    end
     for i = 1, n do
         local v = active[i]
+        v.lastBx = nil
         local want = stacking and v.want or 0
         local wantX = stacking and v.wantX or 0
         local off, offX = v.off, v.offX

@@ -249,6 +249,7 @@ local function check(cond, what)
     if not cond then error("FAILED: " .. what, 2) end
 end
 
+SkyPlatesDB = { stackMode = 1 }   -- most of the run tests the add-on's own stacking
 fire("ADDON_LOADED", "SkyPlates")
 fire("PLAYER_LOGIN")
 check(cvars.nameplateMotion == "0", "stacking sets nameplateMotion to overlapping")
@@ -448,18 +449,40 @@ for _, key in ipairs({ "stackFriendly", "classColors", "threatColors", "castBar"
     cb.scripts.OnClick(cb)
     tick(8)
 end
--- Stacking modes: game's own (we follow the game's plates exactly), off, smooth again.
+-- Stacking modes: smooth and clickable (the game stacks, we ease), off, add-on again.
 SkyPlatesOpt_stackMode.scripts.OnClick(SkyPlatesOpt_stackMode)
 tick(60)
-check(SkyPlatesDB.stackMode == 2 and cvars.nameplateMotion == "1", "game stacking asks the game to stack")
-for i = 1, 5 do check(math.abs(ours(mobs[i]).off) < 0.01, "game stacking: drawn where the game's plate is") end
+check(SkyPlatesDB.stackMode == 2 and cvars.nameplateMotion == "1", "clickable mode asks the game to stack")
+local function drawn(p) local v = ours(p) local s = v:GetEffectiveScale() return v.point[4] * s, v.point[5] * s end
+for i = 1, 5 do
+    local x, y = drawn(mobs[i])
+    check(math.abs(x - mobs[i].plate.cx) < 0.01 and math.abs(y - mobs[i].plate.cy) < 0.01, "clickable mode: at rest, drawn exactly on the game's plate")
+end
+-- The game shoves one plate up 40: ours does not jump, then arrives.
+local _, y0 = drawn(mobs[2])
+mobs[2].plate.cy = mobs[2].plate.cy + 40
+tick(1)
+local _, y1 = drawn(mobs[2])
+check(y1 - y0 > 0.5 and y1 - y0 < 15, "a shoved plate eases instead of jumping (moved " .. (y1 - y0) .. ")")
+local _, other = drawn(mobs[4])
+check(math.abs(other - mobs[4].plate.cy) < 0.01, "the others stay where they are")
+tick(120)
+_, y1 = drawn(mobs[2])
+check(math.abs(y1 - mobs[2].plate.cy) < 0.01, "and ends exactly on the game's plate")
+-- The camera turns: every plate moves 60 sideways and ours follow at once.
+for _, p in ipairs({ mobs[1], mobs[2], mobs[3], mobs[4], mobs[5], far, friend }) do p.plate.cx = p.plate.cx + 60 end
+tick(1)
+for i = 1, 5 do
+    local x = drawn(mobs[i])
+    check(math.abs(x - mobs[i].plate.cx) < 0.01, "a camera turn is followed without lag")
+end
 SkyPlatesOpt_stackMode.scripts.OnClick(SkyPlatesOpt_stackMode)
 tick(60)
 check(SkyPlatesDB.stackMode == 3 and cvars.nameplateMotion == "0", "off lets plates overlap")
 for i = 1, 5 do check(math.abs(ours(mobs[i]).off) < 0.01, "off: no offsets") end
 SkyPlatesOpt_stackMode.scripts.OnClick(SkyPlatesOpt_stackMode)
 tick(60)
-check(SkyPlatesDB.stackMode == 1 and cvars.nameplateMotion == "0", "back to smooth")
+check(SkyPlatesDB.stackMode == 1 and cvars.nameplateMotion == "0", "back to add-on stacking")
 check(ours(far).name.text:find("90") ~= nil, "level shown when enabled (" .. ours(far).name.text .. ")")
 for _, key in ipairs({ "scale", "width", "height", "fontSize", "targetScale", "nonTargetAlpha", "stackSpeed", "stackSpacing", "auraSize" }) do
     local s = _G["SkyPlatesOpt_" .. key]
@@ -489,6 +512,6 @@ SlashCmdList.SKYPLATES("dump")
 check(#SkyPlatesDB.dump > 20, "dump written")
 SlashCmdList.SKYPLATES("reset")
 tick(60)
-check(SkyPlatesDB.width == 112 and cvars.nameplateMotion == "0", "reset restores defaults")
+check(SkyPlatesDB.width == 112 and SkyPlatesDB.stackMode == 2 and cvars.nameplateMotion == "1", "reset restores defaults")
 
 print(("ok: %d checks passed, %d client plates"):format(checks, plateNo))

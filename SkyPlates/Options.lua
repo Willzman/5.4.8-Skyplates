@@ -90,13 +90,13 @@ function ns.InitOptions()
     end)
     st:SetScript("OnEnter", function(self)
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-        GameTooltip:SetText("Smooth: plates slide apart and your target's plate stays put, but a pushed-up plate is still clicked where the game put it, lower down.\n\nGame's own: the game spreads the plates, so every plate is clicked where you see it; they move the way the game moves them.\n\nOff: plates overlap.", nil, nil, nil, nil, true)
+        GameTooltip:SetText("Smooth and clickable: the game spreads the plates, so every plate is clicked where you see it, and the add-on softens the way they move. Stacking speed sets how soft.\n\nSmooth, add-on: the add-on spreads the plates itself and your target's plate stays put, but a pushed-up plate is clicked lower down, where the game has it.\n\nOff: plates overlap.", nil, nil, nil, nil, true)
         GameTooltip:Show()
     end)
     st:SetScript("OnLeave", function() GameTooltip:Hide() end)
     controls[#controls + 1] = st
     Check(panel, "stackFriendly", "Stack friendly plates too",
-        "Smooth stacking only. Off: only enemy and neutral plates push each other apart.", x, row())
+        "Add-on stacking only. Off: only enemy and neutral plates push each other apart.", x, row())
     Check(panel, "classColors", "Class colours",
         "Enemy players' bars take their class colour, and so do friendly players in your group.", x, row())
     Check(panel, "threatColors", "Threat colours",

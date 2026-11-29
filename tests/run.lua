@@ -1,0 +1,401 @@
+-- Runs SkyPlates against a small imitation of the 5.4.8 client's UI API, to
+-- catch Lua errors and check the stacking maths without starting the game.
+--
+--   lua5.1 tests/run.lua        (from the repository root)
+--
+-- The imitation only has the methods the client really has in 5.4.8 as far
+-- as the author knows them; a call to anything else fails the run.
+
+local clock = 100
+local frames = {}
+local unpack = unpack
+
+------------------------------------------------------------------------
+-- Imitation widgets
+------------------------------------------------------------------------
+
+local Region = {}
+function Region:Show() self.shown = true end
+function Region:Hide() self.shown = false end
+function Region:IsShown() return self.shown end
+function Region:SetAlpha(a) self.alpha = a end
+function Region:GetAlpha() return self.alpha end
+function Region:SetPoint(...) self.point = { ... } end
+function Region:ClearAllPoints() self.point = nil end
+function Region:SetAllPoints() end
+function Region:SetWidth(w) self.width = w end
+function Region:SetHeight(h) self.height = h end
+function Region:GetObjectType() return self.kind end
+function Region:GetName() return self.name end
+function Region:SetParent(p) self.parent = p end
+
+local Texture = setmetatable({}, { __index = Region })
+function Texture:SetTexture(a) self.tex = a end
+function Texture:GetTexture() return self.tex end
+function Texture:SetTexCoord() end
+function Texture:SetBlendMode() end
+function Texture:SetVertexColor(r, g, b) self.vc = { r, g, b } end
+function Texture:GetVertexColor() return unpack(self.vc or { 1, 1, 1, 1 }) end
+function Texture:GetDrawLayer() return self.layer end
+
+local FontString = setmetatable({}, { __index = Region })
+function FontString:SetFont(path, size, flags) assert(path and size, "SetFont needs a path and a size") end
+function FontString:SetText(t) self.text = t ~= nil and tostring(t) or nil end
+function FontString:GetText() return self.text end
+function FontString:SetTextColor(r, g, b) self.tc = { r, g, b } end
+function FontString:GetTextColor() return unpack(self.tc or { 1, 1, 1, 1 }) end
+function FontString:SetJustifyH() end
+function FontString:SetWordWrap() end
+
+local Frame = setmetatable({}, { __index = Region })
+local function new(class, kind, name, parent)
+    local o = setmetatable({ kind = kind, name = name, parent = parent, shown = true, alpha = 1,
+        scale = 1, children = {}, regions = {}, events = {}, scripts = {} }, { __index = class })
+    if parent and parent.children then parent.children[#parent.children + 1] = o end
+    return o
+end
+function Frame:CreateTexture(name, layer)
+    local t = new(Texture, "Texture", name)
+    t.layer, t.parent = layer, self
+    self.regions[#self.regions + 1] = t
+    return t
+end
+function Frame:CreateFontString(name, layer, inherits)
+    local t = new(FontString, "FontString", name)
+    t.parent = self
+    self.regions[#self.regions + 1] = t
+    return t
+end
+function Frame:GetChildren() return unpack(self.children) end
+function Frame:GetRegions() return unpack(self.regions) end
+function Frame:GetNumChildren() return #self.children end
+function Frame:GetNumRegions() return #self.regions end
+function Frame:SetFrameStrata() end
+function Frame:SetFrameLevel(l) self.level = l end
+function Frame:SetScale(s) self.scale = s end
+function Frame:GetScale() return self.scale end
+function Frame:GetEffectiveScale()
+    return self.scale * (self.parent and self.parent.GetEffectiveScale and self.parent:GetEffectiveScale() or 1)
+end
+function Frame:GetCenter() return self.cx, self.cy end
+function Frame:RegisterEvent(e) self.events[e] = true end
+function Frame:UnregisterEvent(e) self.events[e] = nil end
+function Frame:SetScript(k, f) self.scripts[k] = f end
+
+local StatusBar = setmetatable({}, { __index = Frame })
+function StatusBar:SetStatusBarTexture(t) self.sbtex = t end
+function StatusBar:SetStatusBarColor(r, g, b) self.color = { r, g, b } end
+function StatusBar:GetStatusBarColor() return unpack(self.color or { 1, 1, 1 }) end
+function StatusBar:SetMinMaxValues(a, b) self.min, self.max = a, b end
+function StatusBar:GetMinMaxValues() return self.min or 0, self.max or 1 end
+function StatusBar:SetValue(v) self.value = v end
+function StatusBar:GetValue() return self.value or 0 end
+
+local CheckButton = setmetatable({}, { __index = Frame })
+function CheckButton:SetChecked(c) self.checked = c and 1 or nil end
+function CheckButton:GetChecked() return self.checked end
+
+local Slider = setmetatable({}, { __index = Frame })
+function Slider:SetMinMaxValues(a, b) self.min, self.max = a, b end
+function Slider:SetValueStep(s) self.step = s end
+function Slider:SetValue(v)
+    self.value = v
+    if self.scripts.OnValueChanged then self.scripts.OnValueChanged(self, v) end
+end
+
+local Button = setmetatable({}, { __index = Frame })
+function Button:SetText(t) self.text = t end
+
+local classes = { Frame = Frame, StatusBar = StatusBar, CheckButton = CheckButton, Slider = Slider, Button = Button }
+
+WorldFrame = new(Frame, "Frame", "WorldFrame")
+UIParent = new(Frame, "Frame", "UIParent")
+
+function CreateFrame(kind, name, parent, template)
+    local class = assert(classes[kind], "unknown frame type " .. tostring(kind))
+    local f = new(class, kind, name, parent)
+    frames[#frames + 1] = f
+    if name then
+        _G[name] = f
+        if template == "InterfaceOptionsCheckButtonTemplate" then
+            _G[name .. "Text"] = f:CreateFontString()
+        elseif template == "OptionsSliderTemplate" then
+            _G[name .. "Text"], _G[name .. "Low"], _G[name .. "High"] =
+                f:CreateFontString(), f:CreateFontString(), f:CreateFontString()
+        end
+    end
+    return f
+end
+
+------------------------------------------------------------------------
+-- Imitation game state
+------------------------------------------------------------------------
+
+local cvars = { nameplateMotion = "1", ShowClassColorInNameplate = "0", ShowVKeyCastbar = "0",
+    showVKeyCastbarOnlyOnTarget = "1", showVKeyCastbarSpellName = "0" }
+local units = { player = { name = "Me", guid = "P1", class = "MAGE" } }
+local unitAuras = {}
+
+function GetTime() return clock end
+function GetCVar(n) if cvars[n] == nil then error("Couldn't find CVar named '" .. n .. "'") end return cvars[n] end
+function SetCVar(n, v) if cvars[n] == nil then error("Couldn't find CVar named '" .. n .. "'") end cvars[n] = tostring(v) end
+function UnitExists(u) return units[u] and 1 or nil end
+function UnitName(u) return units[u] and units[u].name end
+function UnitGUID(u) return units[u] and units[u].guid end
+function UnitClass(u) if units[u] then return "x", units[u].class end end
+function UnitAura(u, i, filter)
+    local a = unitAuras[u] and unitAuras[u][i]
+    if a then return a.name, "", a.icon, a.count, nil, a.duration, a.expires, "player", nil, nil, a.id end
+end
+function UnitCastingInfo() return nil end
+function UnitChannelInfo() return nil end
+function InCombatLockdown() return nil end
+function IsInGroup() return 1 end
+function IsInRaid() return nil end
+function GetNumGroupMembers() return 0 end
+function GetNumSubgroupMembers() return 0 end
+function GetSpecialization() return 1 end
+function GetSpecializationRole() return "DAMAGER" end
+function GetSpellInfo(id) return "Spell" .. id, "", "Interface\\Icons\\Spell_" .. id end
+function InterfaceOptions_AddCategory(p) assert(p.name) end
+function InterfaceOptionsFrame_OpenToCategory(p) assert(p.name) end
+RAID_CLASS_COLORS = { MAGE = { r = 0.41, g = 0.8, b = 0.94 } }
+SlashCmdList = {}
+DEFAULT_CHAT_FRAME = { AddMessage = function(self, m) print("  chat: " .. m) end }
+bit = { band = function(a, b)
+    local r, p = 0, 1
+    while a > 0 and b > 0 do
+        if a % 2 == 1 and b % 2 == 1 then r = r + p end
+        a, b, p = math.floor(a / 2), math.floor(b / 2), p * 2
+    end
+    return r
+end }
+
+local function fire(event, ...)
+    for i = 1, #frames do
+        local f = frames[i]
+        if f.events[event] and f.scripts.OnEvent then f.scripts.OnEvent(f, event, ...) end
+    end
+end
+
+local function tick(n, dt)
+    for _ = 1, n or 1 do
+        clock = clock + (dt or 0.016)
+        for i = 1, #frames do
+            local f = frames[i]
+            if f.scripts.OnUpdate then f.scripts.OnUpdate(f, dt or 0.016) end
+        end
+    end
+end
+
+-- A client nameplate with the 5.4.8 layout.
+local plateNo = 0
+local function makePlate(name, x, y, r, g, b)
+    plateNo = plateNo + 1
+    local plate = new(Frame, "Frame", "NamePlate" .. plateNo, WorldFrame)
+    plate.cx, plate.cy = x, y
+    local bar = new(Frame, "Frame", nil, plate)
+    local nameFrame = new(Frame, "Frame", nil, plate)
+    local health = new(StatusBar, "StatusBar", nil, bar)
+    local cast = new(StatusBar, "StatusBar", nil, bar)
+    health:SetMinMaxValues(0, 1000)
+    health:SetValue(1000)
+    health:SetStatusBarColor(r, g, b)
+    cast.shown = false
+    local threat = bar:CreateTexture() threat.shown = false
+    bar:CreateTexture()                                   -- border
+    local highlight = bar:CreateTexture() highlight.shown = false
+    local level = bar:CreateFontString() level:SetText("90")
+    local boss = bar:CreateTexture() boss.shown = false
+    local raid = bar:CreateTexture() raid.shown = false
+    local elite = bar:CreateTexture() elite.shown = false
+    nameFrame:CreateFontString():SetText(name)
+    cast:CreateTexture()                                  -- bar texture
+    cast:CreateTexture()                                  -- border
+    local shield = cast:CreateTexture() shield.shown = false
+    local icon = cast:CreateTexture()
+    local spell = cast:CreateFontString()
+    cast:CreateFontString()                               -- shadow
+    return { plate = plate, bar = bar, nameFrame = nameFrame, health = health, cast = cast,
+        threat = threat, highlight = highlight, elite = elite, icon = icon, spell = spell, shield = shield }
+end
+
+------------------------------------------------------------------------
+-- The run
+------------------------------------------------------------------------
+
+local ns = {}
+for _, file in ipairs({ "Core.lua", "Auras.lua", "Options.lua" }) do
+    assert(loadfile("SkyPlates/" .. file))("SkyPlates", ns)
+end
+
+local checks = 0
+local function check(cond, what)
+    checks = checks + 1
+    if not cond then error("FAILED: " .. what, 2) end
+end
+
+fire("ADDON_LOADED", "SkyPlates")
+fire("PLAYER_LOGIN")
+check(cvars.nameplateMotion == "0", "stacking sets nameplateMotion to overlapping")
+check(cvars.showVKeyCastbarOnlyOnTarget == "0", "cast bars on every plate")
+check(SkyPlatesDB.savedMotion == "1", "old nameplateMotion remembered")
+
+-- Five hostile mobs on top of each other, one friendly NPC, one far away.
+local mobs = {}
+for i = 1, 5 do mobs[i] = makePlate("Mob" .. i, 500 + i, 400 + i, 1, 0, 0) end
+local friend = makePlate("Guard", 500, 401, 0, 1, 0)
+local far = makePlate("Loner", 900, 400, 1, 1, 0)
+tick(1)
+
+local function ours(p) return ns.plates[p.plate] end
+local function drawnY(p) local v = ours(p) return v.point[5] * v:GetEffectiveScale() end
+for i = 1, 5 do
+    check(ours(mobs[i]), "plate adopted")
+    check(ours(mobs[i]).shown, "our plate is shown")
+    check(mobs[i].bar.alpha == 0 and mobs[i].nameFrame.alpha == 0, "client art hidden")
+end
+tick(120)
+
+-- No two stacked hostile plates may overlap vertically.
+local ys = {}
+for i = 1, 5 do ys[i] = drawnY(mobs[i]) end
+table.sort(ys)
+for i = 2, 5 do check(ys[i] - ys[i - 1] >= 26, "stacked plates are apart (gap " .. (ys[i] - ys[i - 1]) .. ")") end
+check(math.abs(drawnY(friend) - 401) < 0.01, "friendly plate is not stacked")
+check(math.abs(drawnY(far) - 400) < 0.01, "a plate with no neighbours stays put")
+check(ours(mobs[1]).health.color[1] > 0.8, "hostile bar is red")
+check(ours(friend).health.color[2] > 0.7, "friendly bar is green")
+check(ours(far).name.text == "Loner", "name copied")
+check(ours(far).pct.text == "100%", "percent shown")
+
+-- Smoothness: a plate that has to move does it over several frames.
+mobs[1].plate.cy = 460
+tick(1)
+local before = {}
+for i = 1, 5 do before[i] = ours(mobs[i]).off end
+tick(1)
+local moved, jumped = false, false
+for i = 1, 5 do
+    local v = ours(mobs[i])
+    if math.abs(v.off - before[i]) > 0.01 then moved = true end
+    if math.abs(v.off - v.want) > 1 then jumped = true end
+end
+check(moved and jumped, "offsets ease towards their goal instead of jumping")
+tick(200)
+for i = 1, 5 do check(math.abs(ours(mobs[i]).off - ours(mobs[i]).want) < 0.01, "offsets settle") end
+
+-- Target: full alpha plate with the target's name.
+units.target = { name = "Mob3", guid = "M3" }
+for i = 1, 5 do mobs[i].plate.alpha = i == 3 and 1 or 0.6 end
+friend.plate.alpha, far.plate.alpha = 0.6, 0.6
+unitAuras.target = { { name = "Burn", icon = "icon_burn", count = 3, duration = 12, expires = clock + 12, id = 77 } }
+fire("PLAYER_TARGET_CHANGED")
+tick(30)
+local t = ours(mobs[3])
+check(t.isTarget, "target found")
+check(math.abs(t.off) < 0.01, "the target plate does not move")
+check(t.alpha == 1 and ours(mobs[1]).alpha == SkyPlatesDB.nonTargetAlpha, "other plates are faded")
+check(t.guid == "M3", "target plate knows its GUID")
+check(t.aurasShown and t.auraIcons[1].shown and t.auraIcons[1].stack.text == "3", "debuff shown on the target")
+
+-- Debuff kept up to date from the combat log after the target is dropped.
+units.target = nil
+for i = 1, 5 do mobs[i].plate.alpha = 1 end
+fire("PLAYER_TARGET_CHANGED")
+tick(10)
+check(not t.isTarget and t.aurasShown, "debuff stays after dropping the target")
+fire("COMBAT_LOG_EVENT_UNFILTERED", 1, "SPELL_AURA_REFRESH", false, "P1", "Me", 0x511, 0, "M3", "Mob3", 0xa48, 0, 77, "Burn", 4, "DEBUFF")
+fire("COMBAT_LOG_EVENT_UNFILTERED", 1, "SPELL_AURA_APPLIED", false, "P1", "Me", 0x511, 0, "M3", "Mob3", 0xa48, 0, 88, "Chill", 16, "DEBUFF")
+tick(10)
+check(t.auraIcons[2] and t.auraIcons[2].shown, "second debuff added from the combat log")
+fire("COMBAT_LOG_EVENT_UNFILTERED", 1, "SPELL_AURA_REMOVED", false, "P1", "Me", 0x511, 0, "M3", "Mob3", 0xa48, 0, 77, "Burn", 4, "DEBUFF")
+fire("COMBAT_LOG_EVENT_UNFILTERED", 1, "SPELL_AURA_REMOVED", false, "P1", "Me", 0x511, 0, "M3", "Mob3", 0xa48, 0, 88, "Chill", 16, "DEBUFF")
+tick(10)
+check(not t.aurasShown, "debuffs removed from the combat log")
+fire("COMBAT_LOG_EVENT_UNFILTERED", 1, "UNIT_DIED", false, nil, nil, nil, 0, "M3", "Mob3", 0xa48, 0)
+
+-- Cast bar, then a channel (the bar runs down), then an uninterruptible cast.
+local c = mobs[2]
+c.cast.shown = true
+c.cast:SetMinMaxValues(0, 2)
+c.cast:SetValue(0.5)
+c.icon:SetTexture("icon_fireball")
+c.spell:SetText("Fireball")
+tick(2)
+local v2 = ours(c)
+check(v2.cast.shown and v2.castText.text == "Fireball" and v2.castIcon.tex == "icon_fireball", "cast bar copied")
+check(v2.castTime.text == "1.5", "cast time left (" .. tostring(v2.castTime.text) .. ")")
+c.cast:SetValue(0.4)
+tick(1)
+check(v2.channel and v2.castTime.text == "0.4", "channel counts down")
+c.cast.shown = false
+tick(1)
+check(not v2.cast.shown, "cast bar hidden when the cast ends")
+c.shield.shown = true
+c.cast.shown = true
+tick(1)
+check(v2.cast.color[1] < 0.6, "uninterruptible cast is grey")
+c.cast.shown = false
+
+-- Threat colours: in combat, in a group, glow red = on you.
+fire("PLAYER_REGEN_DISABLED")
+mobs[4].threat.shown = true
+mobs[4].threat:SetVertexColor(1, 0, 0)
+tick(10)
+check(ours(mobs[4]).colorKey == "aggro", "mob on a non-tank is orange")
+fire("PLAYER_REGEN_ENABLED")
+tick(10)
+check(ours(mobs[4]).colorKey == "hostile", "threat colour ends with combat")
+
+-- Health animation and percent.
+mobs[5].health:SetValue(250)
+tick(1)
+local v5 = ours(mobs[5])
+check(v5.pct.text == "25%" and v5.health.value > 250, "health eases down, percent is exact")
+tick(120)
+check(v5.health.value == 250, "health settles")
+
+-- Enemy player: class-coloured bar, GUID from the combat log.
+local mage = makePlate("Jaina", 100, 100, 0.41, 0.8, 0.94)
+fire("COMBAT_LOG_EVENT_UNFILTERED", 1, "SPELL_AURA_APPLIED", false, "P1", "Me", 0x511, 0, "PL9", "Jaina", 0x548, 0, 88, "Chill", 16, "DEBUFF")
+tick(10)
+check(ours(mage).kind == "enemyPlayer" and ours(mage).guid == "PL9", "player plate matched by name")
+check(ours(mage).aurasShown, "debuff shown on a player without targeting")
+
+-- A plate going away and coming back as another unit.
+mage.plate.shown = false
+tick(2)
+check(not ours(mage).shown and not ours(mage).guid, "hidden plate is cleared")
+mage.nameFrame.regions[1]:SetText("Thrall")
+mage.plate.shown = true
+tick(10)
+check(ours(mage).shown and ours(mage).name.text == "Thrall" and not ours(mage).aurasShown, "reused plate starts clean")
+
+-- Options: every control, the slash command, the dump, a reset.
+check(SkyPlatesOptions and SkyPlatesOptions.refresh, "options panel exists")
+SkyPlatesOptions.refresh()
+for _, key in ipairs({ "stacking", "stackFriendly", "classColors", "threatColors", "castBar", "auras", "showPercent", "showLevel", "smoothHealth" }) do
+    local cb = _G["SkyPlatesOpt_" .. key]
+    cb:SetChecked(not SkyPlatesDB[key])
+    cb.scripts.OnClick(cb)
+    tick(8)
+end
+check(cvars.nameplateMotion == "1", "turning stacking off restores nameplateMotion")
+check(ours(far).name.text:find("90") ~= nil, "level shown when enabled (" .. ours(far).name.text .. ")")
+for _, key in ipairs({ "scale", "width", "height", "fontSize", "targetScale", "nonTargetAlpha", "stackSpeed", "stackSpacing", "auraSize" }) do
+    local s = _G["SkyPlatesOpt_" .. key]
+    s:SetValue(s.max)
+    tick(4)
+    s:SetValue(s.min)
+    tick(4)
+end
+for _ = 1, 5 do SkyPlatesOpt_texture.scripts.OnClick(SkyPlatesOpt_texture) tick(2) end
+SlashCmdList.SKYPLATES("")
+SlashCmdList.SKYPLATES("dump")
+check(#SkyPlatesDB.dump > 20, "dump written")
+SlashCmdList.SKYPLATES("reset")
+tick(60)
+check(SkyPlatesDB.width == 112 and cvars.nameplateMotion == "0", "reset restores defaults")
+
+print(("ok: %d checks passed, %d client plates"):format(checks, plateNo))

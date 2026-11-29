@@ -1,1 +1,40 @@
-# 5.4.8-Plater
+# SkyPlates
+
+Flat, modern-style nameplates for the World of Warcraft 5.4.8 (18414) client, in the spirit of the nameplate add-ons of later expansions. Written from scratch for 5.4.8: it contains no code or artwork from Plater or any other add-on, and uses only textures and fonts that ship with the game.
+
+## What it does
+
+- Flat health bars with a border, the name above and the health percentage on the bar.
+- Class colours for enemy players, and for friendly players in your group.
+- Threat colours in combat (in a group or with a pet): as a tank, mobs on you are blue and mobs you are losing are yellow; otherwise mobs on you are orange and mobs you are about to pull are yellow.
+- A cast bar with spell icon, name and time left under every plate; grey when the cast cannot be interrupted.
+- Your debuffs above the plate, with time left and stacks.
+- Target highlight: white border and glow, slightly larger, other plates faded.
+- **Smooth stacking**: plates that would overlap slide apart instead of jumping, and your target's plate never moves.
+
+## Install
+
+Copy the `SkyPlates` folder into `Interface\AddOns` in the game folder and restart the game.
+
+Options are under Interface > AddOns > SkyPlates, or type `/skyplates`. `/skyplates reset` restores the defaults.
+
+## Limits of the 5.4.8 client
+
+These come from the client, not from choices made here.
+
+- **Clicking a stacked plate.** An add-on cannot move the game's own nameplate, only draw over it. A plate pushed up by stacking is still clicked where the game put it, a little below what you see. Turn stacking off in the options if that bothers you.
+- **Debuffs need a look first.** The game only tells add-ons which plate belongs to which unit for your target and your mouseover. A mob's debuffs appear once you have targeted or moused over it, and are then kept up to date from the combat log. Players are matched by name, so theirs appear straight away.
+- **Threat is read from the game's own glow**, so it has the three steps the glow has, not threat percentages.
+- **Client settings it changes:** nameplate motion is set to Overlapping while stacking is on (restored when you turn it off), class colours in nameplates are turned on, and cast bars are turned on for all plates.
+
+## If something looks wrong
+
+The add-on assumes how the game builds its nameplates. With some plates on screen, type `/skyplates dump` then `/reload`: the layout it found is saved in `WTF\Account\<account>\SavedVariables\SkyPlates.lua` under `dump`.
+
+## Tests
+
+`lua5.1 tests/run.lua` from the repository root runs the add-on against a small imitation of the client's UI API and checks stacking, targeting, cast bars, debuffs and the options.
+
+## Licence
+
+GPL v3, see `LICENSE`.

@@ -1,0 +1,140 @@
+-- SkyPlates: the options panel (Interface > AddOns > SkyPlates) and the
+-- /skyplates command.
+
+local ADDON, ns = ...
+
+local floor = math.floor
+local controls = {}
+
+local function Check(panel, key, label, tip, x, y)
+    local cb = CreateFrame("CheckButton", "SkyPlatesOpt_" .. key, panel, "InterfaceOptionsCheckButtonTemplate")
+    cb:SetPoint("TOPLEFT", panel, "TOPLEFT", x, y)
+    _G[cb:GetName() .. "Text"]:SetText(label)
+    cb.tooltipText = tip
+    cb:SetScript("OnClick", function(self)
+        ns.db[key] = self:GetChecked() and true or false
+        ns.Apply()
+    end)
+    cb.Refresh = function() cb:SetChecked(ns.db[key]) end
+    controls[#controls + 1] = cb
+    return cb
+end
+
+local function Slider(panel, key, label, tip, x, y, low, high, step, fmt)
+    local name = "SkyPlatesOpt_" .. key
+    local s = CreateFrame("Slider", name, panel, "OptionsSliderTemplate")
+    s:SetPoint("TOPLEFT", panel, "TOPLEFT", x, y)
+    s:SetWidth(180)
+    s:SetMinMaxValues(low, high)
+    s:SetValueStep(step)
+    s.tooltipText = tip
+    _G[name .. "Low"]:SetText(low)
+    _G[name .. "High"]:SetText(high)
+    local function Show(value)
+        _G[name .. "Text"]:SetText(label .. ": " .. string.format(fmt or "%d", value))
+    end
+    s:SetScript("OnValueChanged", function(self, value)
+        value = floor(value / step + 0.5) * step
+        Show(value)
+        if ns.db[key] ~= value then
+            ns.db[key] = value
+            ns.Apply()
+        end
+    end)
+    s.Refresh = function()
+        s:SetValue(ns.db[key])
+        Show(ns.db[key])
+    end
+    controls[#controls + 1] = s
+    return s
+end
+
+local function Refresh()
+    for i = 1, #controls do controls[i].Refresh() end
+end
+
+local function Reset()
+    for k, v in pairs(ns.defaults) do ns.db[k] = v end
+    ns.Apply()
+    Refresh()
+end
+
+function ns.InitOptions()
+    local panel = CreateFrame("Frame", "SkyPlatesOptions", UIParent)
+    panel.name = "SkyPlates"
+    panel.refresh = Refresh
+    panel.default = Reset
+    panel:Hide()
+
+    local title = panel:CreateFontString(nil, "ARTWORK", "GameFontNormalLarge")
+    title:SetPoint("TOPLEFT", panel, "TOPLEFT", 16, -16)
+    title:SetText("SkyPlates")
+    local sub = panel:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+    sub:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -6)
+    sub:SetText("Nameplates for the 5.4.8 client. Changes apply straight away.")
+
+    local x, y = 16, -62
+    local function row(step) y = y - (step or 28) return y + (step or 28) end
+
+    Check(panel, "stacking", "Smooth stacking",
+        "Plates that would overlap slide apart instead of jumping. Sets the game's own nameplate motion to Overlapping while on. You still click a mob where the game puts its plate, which can be a little below a plate that was pushed up.", x, row())
+    Check(panel, "stackFriendly", "Stack friendly plates too",
+        "Off: only enemy and neutral plates push each other apart.", x, row())
+    Check(panel, "classColors", "Class colours",
+        "Enemy players' bars take their class colour, and so do friendly players in your group.", x, row())
+    Check(panel, "threatColors", "Threat colours",
+        "In combat, in a group or with a pet: as a tank, mobs on you turn blue and mobs you are losing turn yellow; otherwise mobs on you turn orange and mobs you are close to pulling turn yellow.", x, row())
+    Check(panel, "castBar", "Cast bars",
+        "Shows a cast bar under every plate. Grey means the cast cannot be interrupted.", x, row())
+    Check(panel, "auras", "My debuffs",
+        "Shows your debuffs above a plate. The game only tells add-ons which plate is which for your target and your mouseover, so a mob's debuffs appear after you have targeted or moused over it.", x, row())
+    Check(panel, "showPercent", "Health percent", "Shows the health percentage on the bar.", x, row())
+    Check(panel, "showLevel", "Level", "Shows the level before the name, with + for elites.", x, row())
+    Check(panel, "smoothHealth", "Animated health", "The bar slides to its new value instead of jumping.", x, row())
+
+    local tex = CreateFrame("Button", "SkyPlatesOpt_texture", panel, "UIPanelButtonTemplate")
+    tex:SetPoint("TOPLEFT", panel, "TOPLEFT", x + 4, y - 6)
+    tex:SetWidth(170)
+    tex:SetHeight(22)
+    tex.Refresh = function()
+        tex:SetText("Bar texture: " .. (ns.textures[ns.db.texture] or ns.textures[1])[1])
+    end
+    tex:SetScript("OnClick", function()
+        ns.db.texture = ns.db.texture % #ns.textures + 1
+        tex.Refresh()
+        ns.Apply()
+    end)
+    controls[#controls + 1] = tex
+
+    x, y = 330, -78
+    local function srow() y = y - 44 return y + 44 end
+    Slider(panel, "scale", "Scale", "Size of every plate.", x, srow(), 0.6, 2, 0.05, "%.2f")
+    Slider(panel, "width", "Width", "Width of the health bar.", x, srow(), 60, 200, 2)
+    Slider(panel, "height", "Height", "Height of the health bar.", x, srow(), 6, 30, 1)
+    Slider(panel, "fontSize", "Text size", "Size of the name text.", x, srow(), 7, 18, 1)
+    Slider(panel, "targetScale", "Target size", "How much bigger your target's plate is.", x, srow(), 1, 1.5, 0.05, "%.2f")
+    Slider(panel, "nonTargetAlpha", "Other plates' opacity", "How solid the other plates are while you have a target.", x, srow(), 0.2, 1, 0.05, "%.2f")
+    Slider(panel, "stackSpeed", "Stacking speed", "How fast plates slide apart. Lower is smoother and slower.", x, srow(), 2, 30, 1)
+    Slider(panel, "stackSpacing", "Stacking gap", "Extra room between stacked plates.", x, srow(), 0, 20, 1)
+    Slider(panel, "auraSize", "Debuff size", "Width of a debuff icon.", x, srow(), 12, 36, 1)
+
+    InterfaceOptions_AddCategory(panel)
+    ns.panel = panel
+
+    SLASH_SKYPLATES1 = "/skyplates"
+    SLASH_SKYPLATES2 = "/splates"
+    SlashCmdList["SKYPLATES"] = function(msg)
+        msg = (msg or ""):lower()
+        if msg == "dump" then
+            local lines = ns.Dump()
+            DEFAULT_CHAT_FRAME:AddMessage("SkyPlates: wrote " .. lines .. " lines about the game's nameplates. Type /reload to save them.")
+        elseif msg == "reset" then
+            Reset()
+            DEFAULT_CHAT_FRAME:AddMessage("SkyPlates: settings reset.")
+        else
+            -- Twice: the first call on a fresh session only opens the window.
+            InterfaceOptionsFrame_OpenToCategory(panel)
+            InterfaceOptionsFrame_OpenToCategory(panel)
+        end
+    end
+end

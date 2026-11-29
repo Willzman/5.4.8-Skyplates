@@ -1,0 +1,798 @@
+-- SkyPlates: flat, modern-style nameplates for the 5.4.8 (18414) client.
+--
+-- The 5.4.8 client has no nameplate API: a nameplate is an unnamed-unit frame
+-- under WorldFrame that the client moves, shows and fills in by itself. So
+-- this add-on finds those frames, makes the client's own art invisible, and
+-- draws its own plate that copies what the client's plate says (health, name,
+-- level, cast, threat glow, raid mark).
+--
+-- Our plate is not a child of the client's plate: it is a WorldFrame child we
+-- place every frame at the client plate's position plus a stacking offset.
+-- That is what makes smooth stacking possible, since the client's plate
+-- cannot be moved. The clickable area stays where the client put it.
+--
+-- Licence: GPL v3 (see LICENSE in the repository).
+
+local ADDON, ns = ...
+
+local abs, floor, min, max = math.abs, math.floor, math.min, math.max
+local format, sort, pairs, select = string.format, table.sort, pairs, select
+
+local FONT = "Fonts\\ARIALN.TTF"
+
+ns.textures = {
+    { "Flat",     "Interface\\Buttons\\WHITE8X8" },
+    { "Blizzard", "Interface\\TargetingFrame\\UI-StatusBar" },
+    { "Raid",     "Interface\\RaidFrame\\Raid-Bar-Hp-Fill" },
+    { "Skills",   "Interface\\PaperDollInfoFrame\\UI-Character-Skills-Bar" },
+}
+
+ns.defaults = {
+    scale = 1,
+    width = 112,
+    height = 12,
+    fontSize = 10,
+    texture = 1,
+    showPercent = true,
+    showLevel = false,
+    classColors = true,
+    threatColors = true,
+    smoothHealth = true,
+    castBar = true,
+    castHeight = 10,
+    auras = true,
+    auraSize = 20,
+    maxAuras = 5,
+    stacking = true,
+    stackFriendly = false,
+    stackSpeed = 10,
+    stackSpacing = 4,
+    nonTargetAlpha = 0.7,
+    targetScale = 1.1,
+}
+
+local COLORS = {
+    hostile        = { 0.86, 0.22, 0.20 },
+    neutral        = { 0.90, 0.78, 0.20 },
+    friendly       = { 0.25, 0.75, 0.25 },
+    friendlyPlayer = { 0.25, 0.50, 0.95 },
+    tapped         = { 0.55, 0.55, 0.55 },
+    -- threat
+    tankAggro      = { 0.30, 0.60, 1.00 },
+    tankLosing     = { 1.00, 0.80, 0.10 },
+    aggro          = { 1.00, 0.50, 0.00 },
+    highThreat     = { 1.00, 0.90, 0.20 },
+    -- cast
+    cast           = { 1.00, 0.70, 0.00 },
+    castShield     = { 0.55, 0.55, 0.55 },
+}
+
+local db
+local plates = {}      -- client plate -> our plate
+local ours = {}        -- our WorldFrame children, so the scan skips them
+local active = {}      -- our plates shown this frame (reused array)
+local plateCount = 0
+local worldChildren = 0
+
+local hasTarget, targetName
+local targetSettle = 0  -- frames to wait after a target change before trusting alpha
+local useThreat, isTank, inCombat = false, false, false
+local rosterClass = {}  -- group member name -> class token
+
+ns.plates = plates
+
+------------------------------------------------------------------------
+-- Small drawing helpers
+------------------------------------------------------------------------
+
+-- A one-unit-thick rectangle outline around `anchor`, `o` units away from it.
+local function Ring(parent, anchor, o, layer, r, g, b, a)
+    local t = {}
+    for i = 1, 4 do
+        t[i] = parent:CreateTexture(nil, layer)
+        t[i]:SetTexture(r, g, b, a)
+    end
+    t[1]:SetPoint("BOTTOMLEFT", anchor, "TOPLEFT", -(o + 1), o)
+    t[1]:SetPoint("BOTTOMRIGHT", anchor, "TOPRIGHT", o + 1, o)
+    t[1]:SetHeight(1)
+    t[2]:SetPoint("TOPLEFT", anchor, "BOTTOMLEFT", -(o + 1), -o)
+    t[2]:SetPoint("TOPRIGHT", anchor, "BOTTOMRIGHT", o + 1, -o)
+    t[2]:SetHeight(1)
+    t[3]:SetPoint("TOPRIGHT", anchor, "TOPLEFT", -o, o)
+    t[3]:SetPoint("BOTTOMRIGHT", anchor, "BOTTOMLEFT", -o, -o)
+    t[3]:SetWidth(1)
+    t[4]:SetPoint("TOPLEFT", anchor, "TOPRIGHT", o, o)
+    t[4]:SetPoint("BOTTOMLEFT", anchor, "BOTTOMRIGHT", o, -o)
+    t[4]:SetWidth(1)
+    return t
+end
+
+local function RingColor(t, r, g, b, a)
+    for i = 1, 4 do t[i]:SetTexture(r, g, b, a) end
+end
+
+local function RingShown(t, shown)
+    for i = 1, 4 do
+        if shown then t[i]:Show() else t[i]:Hide() end
+    end
+end
+
+local function Text(parent, size)
+    local fs = parent:CreateFontString(nil, "OVERLAY")
+    fs:SetFont(FONT, size, "OUTLINE")
+    fs:SetTextColor(1, 1, 1)
+    return fs
+end
+
+local function IsType(obj, kind)
+    return obj and obj.GetObjectType and obj:GetObjectType() == kind
+end
+
+------------------------------------------------------------------------
+-- Building our plate
+------------------------------------------------------------------------
+
+local function Style(v)
+    local w, h = db.width, db.height
+    local tex = (ns.textures[db.texture] or ns.textures[1])[2]
+
+    v:SetWidth(w)
+    v:SetHeight(h)
+    v.health:SetStatusBarTexture(tex)
+
+    v.name:SetFont(FONT, db.fontSize, "OUTLINE")
+    v.name:SetWidth(w + 50)
+    v.name:SetHeight(db.fontSize + 2)
+    v.pct:SetFont(FONT, max(7, db.fontSize - 1), "OUTLINE")
+    if db.showPercent then v.pct:Show() else v.pct:Hide() end
+
+    v.cast:SetHeight(db.castHeight)
+    v.cast:SetStatusBarTexture(tex)
+    v.castText:SetFont(FONT, max(7, db.castHeight - 1), "OUTLINE")
+    v.castTime:SetFont(FONT, max(7, db.castHeight - 1), "OUTLINE")
+    v.castText:SetWidth(max(10, w - 30))
+    v.castText:SetHeight(db.castHeight)
+    local iconSize = h + db.castHeight + 3
+    v.castIcon:SetWidth(iconSize)
+    v.castIcon:SetHeight(iconSize)
+
+    if v.r.raid then
+        v.r.raid:SetWidth(h + 6)
+        v.r.raid:SetHeight(h + 6)
+    end
+
+    -- Make the next update redo everything that is cached.
+    v.pctVal, v.label, v.colorKey, v.isTarget, v.hpNow = nil, nil, nil, nil, nil
+    v.nextSlow = 0
+    ns.StyleAuras(v)
+end
+
+local function Build(plate, bHealth, bCast, r, barFrame, nameFrame)
+    local v = CreateFrame("Frame", nil, WorldFrame)
+    ours[v] = true
+    plateCount = plateCount + 1
+    v.id = plateCount
+    v.plate, v.bHealth, v.bCast, v.r = plate, bHealth, bCast, r
+    v.barFrame, v.nameFrame = barFrame, nameFrame
+    v:SetFrameStrata("BACKGROUND")
+    v:SetFrameLevel(5)
+    v:Hide()
+
+    -- Target glow (two faint rings) and the border.
+    v.glow1 = Ring(v, v, 1, "BACKGROUND", 1, 1, 1, 0.45)
+    v.glow2 = Ring(v, v, 2, "BACKGROUND", 1, 1, 1, 0.18)
+    RingShown(v.glow1, false)
+    RingShown(v.glow2, false)
+    v.border = Ring(v, v, 0, "BORDER", 0, 0, 0, 1)
+
+    local health = CreateFrame("StatusBar", nil, v)
+    health:SetAllPoints(v)
+    health:SetMinMaxValues(0, 1)
+    v.health = health
+
+    local bg = health:CreateTexture(nil, "BACKGROUND")
+    bg:SetAllPoints(health)
+    bg:SetTexture(0.08, 0.08, 0.08, 0.85)
+
+    local hl = health:CreateTexture(nil, "OVERLAY")
+    hl:SetAllPoints(health)
+    hl:SetTexture(1, 1, 1, 0.18)
+    hl:SetBlendMode("ADD")
+    hl:Hide()
+    v.highlight = hl
+
+    v.name = Text(health, db.fontSize)
+    v.name:SetPoint("BOTTOM", v, "TOP", 0, 3)
+    v.name:SetJustifyH("CENTER")
+    if v.name.SetWordWrap then v.name:SetWordWrap(false) end
+
+    v.pct = Text(health, db.fontSize - 1)
+    v.pct:SetPoint("RIGHT", health, "RIGHT", -2, 0)
+
+    -- Cast bar under the health bar, icon to the left of both.
+    local cast = CreateFrame("StatusBar", nil, v)
+    cast:SetPoint("TOPLEFT", v, "BOTTOMLEFT", 0, -3)
+    cast:SetPoint("TOPRIGHT", v, "BOTTOMRIGHT", 0, -3)
+    cast:Hide()
+    v.cast = cast
+
+    local cbg = cast:CreateTexture(nil, "BACKGROUND")
+    cbg:SetAllPoints(cast)
+    cbg:SetTexture(0.08, 0.08, 0.08, 0.85)
+    v.castBorder = Ring(cast, cast, 0, "BORDER", 0, 0, 0, 1)
+
+    v.castIcon = cast:CreateTexture(nil, "ARTWORK")
+    v.castIcon:SetPoint("BOTTOMRIGHT", cast, "BOTTOMLEFT", -3, 0)
+    v.castIcon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    v.castIconBorder = Ring(cast, v.castIcon, 0, "BORDER", 0, 0, 0, 1)
+
+    v.castText = Text(cast, 9)
+    v.castText:SetPoint("LEFT", cast, "LEFT", 3, 0)
+    v.castText:SetJustifyH("LEFT")
+    if v.castText.SetWordWrap then v.castText:SetWordWrap(false) end
+    v.castTime = Text(cast, 9)
+    v.castTime:SetPoint("RIGHT", cast, "RIGHT", -2, 0)
+
+    -- The raid mark is the client's own texture, moved onto our plate.
+    if r.raid then
+        r.raid:SetParent(health)
+        r.raid:ClearAllPoints()
+        r.raid:SetPoint("LEFT", v, "RIGHT", 4, 0)
+    end
+
+    ns.BuildAuras(v)
+    Style(v)
+    return v
+end
+
+------------------------------------------------------------------------
+-- Finding the client's plates
+------------------------------------------------------------------------
+
+-- 5.4.8 layout: plate -> barFrame (health bar, cast bar, art) + nameFrame
+-- (name text). The older flat layout (bars and art straight on the plate) is
+-- handled too, in case a client build differs.
+local function Adopt(plate)
+    local c1, c2 = plate:GetChildren()
+    local r = {}
+    local bHealth, bCast, barFrame, nameFrame
+
+    if IsType(c1, "StatusBar") then
+        bHealth, bCast = c1, c2
+        r.threat, r.border, r.castBorder, r.shield, r.spellIcon, r.highlight,
+            r.name, r.level, r.boss, r.raid, r.elite = plate:GetRegions()
+    elseif c1 and c2 then
+        barFrame, nameFrame = c1, c2
+        bHealth, bCast = barFrame:GetChildren()
+        r.threat, r.border, r.highlight, r.level, r.boss, r.raid, r.elite = barFrame:GetRegions()
+        r.name = nameFrame:GetRegions()
+        if bCast then
+            local _
+            _, r.castBorder, r.shield, r.spellIcon, r.spellName = bCast:GetRegions()
+        end
+    end
+
+    if not IsType(bHealth, "StatusBar") then return end
+    if not IsType(bCast, "StatusBar") then bCast = nil end
+
+    -- Drop anything that is not what the layout says it should be, so a
+    -- different build degrades (a missing level, say) instead of erroring.
+    if not IsType(r.name, "FontString") then r.name = nil end
+    if not IsType(r.level, "FontString") then r.level = nil end
+    if not IsType(r.spellName, "FontString") then r.spellName = nil end
+    for _, key in pairs({ "threat", "highlight", "boss", "raid", "elite", "shield", "spellIcon" }) do
+        if not IsType(r[key], "Texture") then r[key] = nil end
+    end
+
+    plates[plate] = Build(plate, bHealth, bCast, r, barFrame, nameFrame)
+end
+
+local function LooksLikePlate(f)
+    local name = f:GetName()
+    if name then
+        return name:find("^NamePlate%d") ~= nil
+    end
+    local c1 = f:GetChildren()
+    if not c1 then return false end
+    if IsType(c1, "StatusBar") then
+        return f:GetNumRegions() >= 8
+    end
+    return f:GetNumChildren() == 2 and IsType((c1:GetChildren()), "StatusBar")
+end
+
+local function ScanWorld(...)
+    for i = 1, select("#", ...) do
+        local f = select(i, ...)
+        if not plates[f] and not ours[f] and LooksLikePlate(f) then
+            Adopt(f)
+        end
+    end
+end
+
+-- The client redraws its plate whenever it likes, so this runs every frame.
+local function HideClientArt(v)
+    if v.barFrame then
+        v.barFrame:SetAlpha(0)
+        v.nameFrame:SetAlpha(0)
+    else
+        v.bHealth:SetAlpha(0)
+        if v.bCast then v.bCast:SetAlpha(0) end
+        for key, region in pairs(v.r) do
+            if key ~= "raid" then region:SetAlpha(0) end
+        end
+    end
+end
+
+------------------------------------------------------------------------
+-- Updating one plate
+------------------------------------------------------------------------
+
+local function Reset(v)
+    v.guid, v.off, v.hpNow, v.unitName, v.label = nil, nil, nil, nil, nil
+    v.isTarget, v.colorKey, v.pctVal, v.kind = nil, nil, nil, nil
+    v.casting, v.channel, v.lastCast, v.castSpell, v.castIconTex = nil, nil, nil, nil, nil
+    v.nextSlow = 0
+    v.cast:Hide()
+    v.highlight:Hide()
+    ns.HideAuras(v)
+end
+
+local function SetBarColor(v, key, r, g, b)
+    if v.colorKey ~= key then
+        v.colorKey = key
+        v.health:SetStatusBarColor(r, g, b)
+    end
+end
+
+local function ThreatState(v)
+    local glow = v.r.threat
+    if not glow or not glow:IsShown() then return 0 end
+    local _, g = glow:GetVertexColor()
+    if g < 0.3 then return 3 end   -- red: it is attacking you
+    if g < 0.8 then return 2 end   -- orange: attacking you, about to lose it
+    return 1                       -- yellow: high threat, not on you
+end
+
+-- Things that change rarely: name, level, kind, colour, unit GUID, debuffs.
+local function Slow(v, now)
+    local r = v.r
+    local name = r.name and r.name:GetText() or ""
+    if name ~= v.unitName then
+        v.unitName = name
+        v.guid = nil
+        v.label = nil
+    end
+
+    local cr, cg, cb = v.bHealth:GetStatusBarColor()
+    local kind
+    if cr > 0.9 and cg < 0.1 and cb < 0.1 then kind = "hostile"
+    elseif cr > 0.9 and cg > 0.9 and cb < 0.1 then kind = "neutral"
+    elseif cr < 0.1 and cg > 0.9 and cb < 0.1 then kind = "friendly"
+    elseif cr < 0.1 and cg < 0.1 and cb > 0.9 then kind = "friendlyPlayer"
+    elseif abs(cr - cg) < 0.05 and abs(cg - cb) < 0.05 then kind = "tapped"
+    else kind = "enemyPlayer" end
+    v.kind = kind
+    v.stackable = db.stackFriendly or (kind ~= "friendly" and kind ~= "friendlyPlayer")
+
+    local threat = (useThreat and kind == "hostile") and ThreatState(v) or 0
+    if kind == "enemyPlayer" then
+        -- The client already painted its bar in the class colour.
+        v.colorKey = nil
+        v.health:SetStatusBarColor(cr, cg, cb)
+    elseif threat > 0 then
+        local key
+        if isTank then
+            key = threat == 3 and "tankAggro" or (threat == 2 and "tankLosing" or "hostile")
+        else
+            key = threat >= 2 and "aggro" or "highThreat"
+        end
+        local c = COLORS[key]
+        SetBarColor(v, key, c[1], c[2], c[3])
+    else
+        local class = kind == "friendlyPlayer" and db.classColors and rosterClass[name]
+        local c = class and RAID_CLASS_COLORS[class]
+        if c then
+            SetBarColor(v, class, c.r, c.g, c.b)
+        else
+            c = COLORS[kind]
+            SetBarColor(v, kind, c[1], c[2], c[3])
+        end
+    end
+
+    local label = name
+    if db.showLevel then
+        local level = r.level and r.level:GetText()
+        if r.boss and r.boss:IsShown() then level = "??" end
+        if level then
+            local lr, lg, lb = 1, 1, 1
+            if r.level then lr, lg, lb = r.level:GetTextColor() end
+            if r.elite and r.elite:IsShown() then level = level .. "+" end
+            label = format("|cff%02x%02x%02x%s|r %s", lr * 255, lg * 255, lb * 255, level, name)
+        end
+    end
+    if label ~= v.label then
+        v.label = label
+        v.name:SetText(label)
+    end
+
+    -- Which unit is this? Only knowable for the target, the mouseover, and
+    -- players seen in the combat log (their names are unique).
+    if v.isTarget and targetSettle == 0 then
+        v.guid = UnitGUID("target")
+    elseif r.highlight and r.highlight:IsShown() and UnitExists("mouseover")
+        and UnitName("mouseover") == name then
+        v.guid = UnitGUID("mouseover")
+    elseif not v.guid and (kind == "enemyPlayer" or kind == "friendlyPlayer") then
+        v.guid = ns.guidByName[name]
+    end
+
+    ns.UpdateAuras(v, now)
+end
+
+local function UpdateCast(v)
+    local bc = v.bCast
+    if not (db.castBar and bc and bc:IsShown()) then
+        if v.casting then
+            v.casting, v.channel, v.lastCast, v.castSpell, v.castIconTex = nil, nil, nil, nil, nil
+            v.cast:Hide()
+        end
+        return
+    end
+
+    local r = v.r
+    local mn, mx = bc:GetMinMaxValues()
+    local val = bc:GetValue()
+    if not v.casting then
+        v.casting = true
+        v.channel = false
+        v.castShield = nil
+        v.cast:Show()
+    elseif v.lastCast and val < v.lastCast then
+        v.channel = true   -- a channel's bar empties instead of filling
+    end
+    v.lastCast = val
+    v.cast:SetMinMaxValues(mn, mx)
+    v.cast:SetValue(val)
+
+    local shield = r.shield and r.shield:IsShown() and true or false
+    if shield ~= v.castShield then
+        v.castShield = shield
+        local c = shield and COLORS.castShield or COLORS.cast
+        v.cast:SetStatusBarColor(c[1], c[2], c[3])
+    end
+
+    local icon = r.spellIcon and r.spellIcon:GetTexture()
+    if icon ~= v.castIconTex then
+        v.castIconTex = icon
+        v.castIcon:SetTexture(icon)
+    end
+
+    local spell = r.spellName and r.spellName:GetText()
+    if not spell and v.isTarget then
+        spell = UnitCastingInfo("target") or UnitChannelInfo("target")
+    end
+    if spell ~= v.castSpell then
+        v.castSpell = spell
+        v.castText:SetText(spell or "")
+    end
+
+    local left = v.channel and (val - mn) or (mx - val)
+    local tenths = floor(left * 10 + 0.5)
+    if tenths ~= v.castTenths then
+        v.castTenths = tenths
+        v.castTime:SetText(format("%.1f", tenths / 10))
+    end
+end
+
+-- Things that must follow every frame: health, target state, cast bar.
+local function Fast(v, dt, now)
+    local hb = v.bHealth
+    local mn, mx = hb:GetMinMaxValues()
+    local val = hb:GetValue()
+    if mn ~= v.min or mx ~= v.max then
+        v.min, v.max = mn, mx
+        v.health:SetMinMaxValues(mn, mx)
+        v.hpNow = nil
+    end
+    local cur = v.hpNow
+    if not cur or not db.smoothHealth then
+        cur = val
+    else
+        local d = val - cur
+        if abs(d) <= (mx - mn) * 0.003 then
+            cur = val
+        else
+            cur = cur + d * min(1, dt * 10)
+        end
+    end
+    if cur ~= v.hpNow then
+        v.hpNow = cur
+        v.health:SetValue(cur)
+    end
+    if db.showPercent then
+        local p = mx > mn and floor((val - mn) / (mx - mn) * 100 + 0.5) or 0
+        if p ~= v.pctVal then
+            v.pctVal = p
+            v.pct:SetText(p .. "%")
+        end
+    end
+
+    -- With a target, the client fades every other plate; the target's plate
+    -- is the one left at full alpha.
+    local isTarget = hasTarget and v.unitName == targetName and v.plate:GetAlpha() >= 0.99 or false
+    if isTarget ~= v.isTarget or hasTarget ~= v.hadTarget then
+        v.isTarget, v.hadTarget = isTarget, hasTarget
+        v:SetAlpha((hasTarget and not isTarget) and db.nonTargetAlpha or 1)
+        v:SetScale(db.scale * (isTarget and db.targetScale or 1))
+        v:SetFrameLevel(isTarget and 20 or 5)
+        RingShown(v.glow1, isTarget)
+        RingShown(v.glow2, isTarget)
+        RingColor(v.border, isTarget and 1 or 0, isTarget and 1 or 0, isTarget and 1 or 0, 1)
+        v.nextSlow = 0
+    end
+
+    local over = v.r.highlight and v.r.highlight:IsShown() and true or false
+    if over ~= v.over then
+        v.over = over
+        if over then v.highlight:Show() else v.highlight:Hide() end
+        v.nextSlow = 0
+    end
+
+    UpdateCast(v)
+
+    if now >= (v.nextSlow or 0) then
+        v.nextSlow = now + 0.1
+        Slow(v, now)
+    end
+end
+
+------------------------------------------------------------------------
+-- Stacking and placement
+------------------------------------------------------------------------
+
+local function ByHeight(a, b)
+    if a.isTarget ~= b.isTarget then return a.isTarget end
+    if a.by ~= b.by then return a.by < b.by end
+    return a.id < b.id
+end
+
+-- Works in screen units. Plates are placed lowest first (the target before
+-- all others, so it never moves); each later plate is pushed up until it is
+-- clear of every plate already placed. The result is only a wanted offset:
+-- the offset actually drawn eases towards it, which is what makes it smooth.
+local function Stack(n, unit)
+    sort(active, ByHeight)
+    local w = db.width * 0.92 * unit
+    local base = (db.height + db.fontSize + 5 + db.stackSpacing) * unit
+    local castExtra = (db.castHeight + 3) * unit
+    local auraExtra = (db.auraSize * 0.7 + 3) * unit
+
+    for i = 1, n do
+        local p = active[i]
+        local off = 0
+        if p.stackable and not p.isTarget then
+            local moved, guard = true, 0
+            while moved and guard < 16 do
+                moved, guard = false, guard + 1
+                for j = 1, i - 1 do
+                    local q = active[j]
+                    if q.stackable and abs(p.bx - q.bx) < w then
+                        local need = base + (p.casting and castExtra or 0) + (q.aurasShown and auraExtra or 0)
+                        local qy = q.by + q.want
+                        local py = p.by + off
+                        if py < qy + need and py > qy - need then
+                            off = qy + need - p.by
+                            moved = true
+                        end
+                    end
+                end
+            end
+        end
+        p.want = off
+    end
+end
+
+local function OnUpdate(self, dt)
+    local now = GetTime()
+
+    local count = WorldFrame:GetNumChildren()
+    if count ~= worldChildren then
+        worldChildren = count
+        ScanWorld(WorldFrame:GetChildren())
+        worldChildren = WorldFrame:GetNumChildren()
+    end
+
+    hasTarget = UnitExists("target") and true or false
+    targetName = hasTarget and UnitName("target") or nil
+    if targetSettle > 0 then targetSettle = targetSettle - 1 end
+
+    local n = 0
+    for plate, v in pairs(plates) do
+        if plate:IsShown() then
+            local x, y = plate:GetCenter()
+            if x then
+                local es = plate:GetEffectiveScale()
+                v.bx, v.by = x * es, y * es
+                HideClientArt(v)
+                if not v:IsShown() then
+                    Reset(v)
+                    v:Show()
+                end
+                Fast(v, dt, now)
+                n = n + 1
+                active[n] = v
+            end
+        elseif v:IsShown() then
+            v:Hide()
+            Reset(v)
+        end
+    end
+    for i = #active, n + 1, -1 do active[i] = nil end
+    if n == 0 then return end
+
+    local unit = WorldFrame:GetEffectiveScale() * db.scale
+    if db.stacking then
+        Stack(n, unit)
+    end
+    local ease = min(1, dt * db.stackSpeed)
+    for i = 1, n do
+        local v = active[i]
+        local want = db.stacking and v.want or 0
+        local off = v.off
+        if not off then
+            off = want                      -- a plate that just appeared starts in place
+        elseif abs(want - off) < 0.3 then
+            off = want
+        else
+            off = off + (want - off) * ease
+        end
+        v.off = off
+        local s = v:GetEffectiveScale()
+        v:SetPoint("CENTER", WorldFrame, "BOTTOMLEFT", v.bx / s, (v.by + off) / s)
+    end
+end
+
+------------------------------------------------------------------------
+-- Settings, events
+------------------------------------------------------------------------
+
+local function TrySetCVar(name, value)
+    pcall(SetCVar, name, value)
+end
+
+-- The add-on needs a few client settings: plates must be allowed to overlap
+-- (we do the stacking), enemy players need class-coloured bars, and cast
+-- bars must be on for every plate, not only the target's.
+function ns.ApplyCVars()
+    if db.stacking then
+        local ok, current = pcall(GetCVar, "nameplateMotion")
+        if ok and current and current ~= "0" then
+            db.savedMotion = current
+            TrySetCVar("nameplateMotion", "0")
+        end
+    elseif db.savedMotion then
+        TrySetCVar("nameplateMotion", db.savedMotion)
+        db.savedMotion = nil
+    end
+    if db.classColors then TrySetCVar("ShowClassColorInNameplate", "1") end
+    if db.castBar then
+        TrySetCVar("ShowVKeyCastbar", "1")
+        TrySetCVar("showVKeyCastbarOnlyOnTarget", "0")
+        TrySetCVar("showVKeyCastbarSpellName", "1")
+    end
+end
+
+function ns.Apply()
+    ns.ApplyCVars()
+    for _, v in pairs(plates) do
+        Style(v)
+    end
+end
+
+local function UpdateRole()
+    local spec = GetSpecialization and GetSpecialization()
+    isTank = spec and GetSpecializationRole(spec) == "TANK" or false
+end
+
+local function UpdateThreatUse()
+    useThreat = db.threatColors and inCombat
+        and (isTank or IsInGroup() or UnitExists("pet")) and true or false
+end
+
+local function UpdateRoster()
+    for k in pairs(rosterClass) do rosterClass[k] = nil end
+    local prefix, count = "party", GetNumSubgroupMembers and GetNumSubgroupMembers() or 0
+    if IsInRaid() then prefix, count = "raid", GetNumGroupMembers() end
+    for i = 1, count do
+        local unit = prefix .. i
+        local name = UnitName(unit)
+        local _, class = UnitClass(unit)
+        if name and class then rosterClass[name] = class end
+    end
+end
+
+-- Writes what the client's plates are made of into the saved variables, for
+-- checking the layout this add-on assumes against a real client.
+function ns.Dump()
+    local out = {}
+    local function describe(prefix, obj)
+        local kind = obj:GetObjectType()
+        local line = prefix .. kind
+        if obj.GetName and obj:GetName() then line = line .. " name=" .. obj:GetName() end
+        if kind == "Texture" then
+            line = line .. " tex=" .. tostring(obj:GetTexture()) .. " layer=" .. tostring(obj:GetDrawLayer())
+        elseif kind == "FontString" then
+            line = line .. " text=" .. tostring(obj:GetText())
+        end
+        line = line .. " shown=" .. tostring(obj:IsShown() and 1 or 0)
+        out[#out + 1] = line
+    end
+    local function walk(prefix, frame, depth)
+        describe(prefix, frame)
+        for i = 1, frame:GetNumRegions() do
+            describe(prefix .. "  r" .. i .. " ", (select(i, frame:GetRegions())))
+        end
+        if depth < 3 then
+            for i = 1, frame:GetNumChildren() do
+                walk(prefix .. "  c" .. i .. " ", (select(i, frame:GetChildren())), depth + 1)
+            end
+        end
+    end
+    local done = 0
+    for plate in pairs(plates) do
+        if plate:IsShown() and done < 3 then
+            done = done + 1
+            out[#out + 1] = "-- plate " .. done .. " alpha=" .. tostring(plate:GetAlpha())
+            walk("", plate, 0)
+        end
+    end
+    out[#out + 1] = "world children=" .. WorldFrame:GetNumChildren() .. " adopted=" .. plateCount
+    out[#out + 1] = "nameplateMotion=" .. tostring(select(2, pcall(GetCVar, "nameplateMotion")))
+    db.dump = out
+    return #out
+end
+
+local driver = CreateFrame("Frame", nil, WorldFrame)
+ours[driver] = true
+ns.driver = driver
+
+driver:RegisterEvent("ADDON_LOADED")
+driver:SetScript("OnEvent", function(self, event, arg1, ...)
+    if event == "ADDON_LOADED" then
+        if arg1 ~= ADDON then return end
+        SkyPlatesDB = SkyPlatesDB or {}
+        db = SkyPlatesDB
+        for k, val in pairs(ns.defaults) do
+            if db[k] == nil then db[k] = val end
+        end
+        ns.db = db
+        self:UnregisterEvent("ADDON_LOADED")
+        self:RegisterEvent("PLAYER_LOGIN")
+    elseif event == "PLAYER_LOGIN" then
+        ns.ApplyCVars()
+        UpdateRole()
+        UpdateRoster()
+        ns.InitAuras()
+        ns.InitOptions()
+        self:RegisterEvent("PLAYER_TARGET_CHANGED")
+        self:RegisterEvent("PLAYER_REGEN_DISABLED")
+        self:RegisterEvent("PLAYER_REGEN_ENABLED")
+        self:RegisterEvent("GROUP_ROSTER_UPDATE")
+        self:RegisterEvent("UNIT_PET")
+        self:RegisterEvent("PLAYER_SPECIALIZATION_CHANGED")
+        self:RegisterEvent("ACTIVE_TALENT_GROUP_CHANGED")
+        self:SetScript("OnUpdate", OnUpdate)
+    elseif event == "PLAYER_TARGET_CHANGED" then
+        targetSettle = 3
+        ns.ScanAuras("target")
+    elseif event == "GROUP_ROSTER_UPDATE" then
+        UpdateRoster()
+        UpdateThreatUse()
+    else
+        -- InCombatLockdown() is still false while PLAYER_REGEN_DISABLED runs.
+        if event == "PLAYER_REGEN_DISABLED" then inCombat = true
+        elseif event == "PLAYER_REGEN_ENABLED" then inCombat = false end
+        UpdateRole()
+        UpdateThreatUse()
+    end
+end)

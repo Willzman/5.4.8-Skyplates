@@ -3,9 +3,12 @@
 -- A 5.4.8 nameplate has no unit behind it, so debuffs cannot be read from
 -- the plate. They are read from the units that can be asked ("target" and
 -- "mouseover") and remembered by GUID; the combat log then keeps the
--- remembered list current (applied, refreshed, removed) after you look away.
--- A plate shows them once the add-on knows its GUID: after it has been your
--- target or under your mouse, or straight away for players.
+-- remembered list current (applied, refreshed, removed) after you look away,
+-- and adds debuffs you put on units you never looked at.
+-- A plate shows them once the add-on knows its GUID. A game started by the
+-- realm's launcher says so for every plate (see Core.lua); otherwise it is
+-- known after the unit has been your target or under your mouse, or straight
+-- away for players.
 
 local ADDON, ns = ...
 
@@ -19,9 +22,18 @@ local UNKNOWN_LIFETIME = 30   -- how long to show a debuff whose duration is not
 local auras = {}        -- guid -> array of { id, icon, count, duration, expires, drop }
 local durations = {}    -- spell id -> duration last seen on a real unit
 local guidByName = {}   -- player name -> guid, from the combat log
+local guidByLow = {}    -- last 20 bits of a guid -> guid, for units carrying your debuffs
 local playerGUID
 
 ns.guidByName = guidByName
+ns.guidByLow = guidByLow
+
+-- The last 20 bits of a GUID ("0xF130...00A1B2C3" -> 0x1B2C3): what a
+-- launcher-started game puts in a nameplate's ID to say whose plate it is.
+local function GuidLow(guid)
+    return tonumber(guid:sub(-5), 16) or 0
+end
+ns.GuidLow = GuidLow
 
 local function Find(list, id)
     for i = 1, #list do
@@ -47,6 +59,7 @@ function ns.ScanAuras(unit)
         }
     end
     auras[guid] = #list > 0 and list or nil
+    guidByLow[GuidLow(guid)] = guid
 end
 
 local function OnCombatLog(_, sub, _, sGUID, sName, sFlags, _, dGUID, dName, dFlags, _, id, _, _, auraType, amount)
@@ -64,6 +77,7 @@ local function OnCombatLog(_, sub, _, sGUID, sName, sFlags, _, dGUID, dName, dFl
         if not list then
             list = {}
             auras[dGUID] = list
+            guidByLow[GuidLow(dGUID)] = dGUID
         end
         local a = Find(list, id)
         if not a then
@@ -97,6 +111,9 @@ local function Prune()
             if list[i].drop > now then alive = true break end
         end
         if not alive then auras[guid] = nil end
+    end
+    for low, guid in pairs(guidByLow) do
+        if not auras[guid] then guidByLow[low] = nil end
     end
 end
 

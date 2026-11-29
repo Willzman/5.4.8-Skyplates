@@ -57,6 +57,7 @@ ns.defaults = {
     casterPriority = true,
     fadeDistance = 30,
     hideDistance = 60,
+    hideHeight = 10,
     farAlpha = 0.35,
     auras = true,
     auraSize = 20,
@@ -374,7 +375,7 @@ local function Reset(v)
     v.insX, v.insY = nil, nil
     v.insL, v.insR, v.insT, v.insB = nil, nil, nil, nil
     v.lastBx = nil
-    v.guid, v.off, v.offX, v.hpNow, v.unitName, v.label = nil, nil, nil, nil, nil
+    v.guid, v.low, v.off, v.offX, v.hpNow, v.unitName, v.label, v.alphaNow = nil, nil, nil, nil, nil, nil, nil
     v.isTarget, v.colorKey, v.pctVal, v.kind = nil, nil, nil, nil
     v.casting, v.channel, v.lastCast, v.castSpell, v.castIconTex = nil, nil, nil, nil, nil
     v.nextSlow = 0
@@ -475,9 +476,23 @@ local function Slow(v, now)
         v.name:SetText(label)
     end
 
-    -- Which unit is this? Only knowable for the target, the mouseover, and
-    -- players seen in the combat log (their names are unique).
-    if v.isTarget and targetSettle == 0 then
+    -- Which unit is this? A game started by the realm's launcher (1.11 or
+    -- newer) puts the end of the unit's GUID in the plate's ID (see the
+    -- distance code in Fast), which settles it for every plate. Otherwise it
+    -- is only knowable for the target, the mouseover, and players seen in
+    -- the combat log (their names are unique).
+    local low = floor((v.plate:GetID() or 0) / 2048)
+    if low > 0 then
+        if low ~= v.low then
+            v.low, v.guid = low, nil
+        end
+        if not v.guid then
+            local target, mouse = UnitGUID("target"), UnitGUID("mouseover")
+            if target and ns.GuidLow(target) == low then v.guid = target
+            elseif mouse and ns.GuidLow(mouse) == low then v.guid = mouse
+            else v.guid = ns.guidByLow[low] end
+        end
+    elseif v.isTarget and targetSettle == 0 then
         v.guid = UnitGUID("target")
     elseif r.highlight and r.highlight:IsShown() and UnitExists("mouseover")
         and UnitName("mouseover") == name then
@@ -608,21 +623,33 @@ local function Fast(v, dt, now)
     end
 
     -- How far away the unit is. A game started by the realm's launcher
-    -- (1.11 or newer) keeps the squared distance in the plate's ID; any
-    -- other game leaves it 0 and nothing is faded. Far plates are faded,
+    -- (1.11 or newer) keeps it in the plate's ID: the distance in whole
+    -- yards in the low 6 bits, then 5 bits of how far the unit is above or
+    -- below you (the rest says which unit it is). Any other game leaves the
+    -- ID 0 and nothing is faded. Far plates are faded,
     -- very far ones hidden (and not stacked or clicked); never the target.
-    local d2 = v.plate:GetID() or 0
+    local id = v.plate:GetID() or 0
     local far = 0
-    if d2 > 0 and not isTarget then
-        if db.hideDistance < 60 and d2 > db.hideDistance * db.hideDistance then far = 2
-        elseif db.fadeDistance < 60 and d2 > db.fadeDistance * db.fadeDistance then far = 1 end
+    if id > 0 and not isTarget then
+        local yards, height = id % 64, floor(id / 64) % 32
+        if db.hideDistance < 60 and yards > db.hideDistance then far = 2
+        elseif db.hideHeight < 31 and height > db.hideHeight then far = 2
+        elseif db.fadeDistance < 60 and yards > db.fadeDistance then far = 1 end
     end
     v.far, v.hiddenFar = far ~= 0, far == 2
     local alpha = (hasTarget and not isTarget) and db.nonTargetAlpha or 1
     if far == 2 then alpha = 0 elseif far == 1 then alpha = alpha * db.farAlpha end
-    if alpha ~= v.alphaNow then
-        v.alphaNow = alpha
-        v:SetAlpha(alpha)
+    -- Eased, so a plate fades in and out instead of switching; a plate
+    -- that has just appeared starts where it should be.
+    local cur = v.alphaNow
+    if cur ~= alpha then
+        if not cur or abs(alpha - cur) < 0.02 then
+            cur = alpha
+        else
+            cur = cur + (alpha - cur) * min(1, dt * 6)
+        end
+        v.alphaNow = cur
+        v:SetAlpha(cur)
     end
 
     -- Drawn in front: the target, then casters, then the rest.
@@ -1018,12 +1045,12 @@ function ns.Dump()
             local isProt, explicit = plate:IsProtected()
             local l, r, t, b = plate:GetHitRectInsets()
             local x, y = plate:GetCenter()
-            out[#out + 1] = format("click %s free=%s prot=%s/%s off=%.1f,%.1f ins=%s,%s rect=%s,%s,%s,%s at=%.0f,%.0f size=%.0fx%.0f es=%.3f mouse=%s lvl=%s dist2=%s name=%s caster=%s",
+            out[#out + 1] = format("click %s free=%s prot=%s/%s off=%.1f,%.1f ins=%s,%s rect=%s,%s,%s,%s at=%.0f,%.0f size=%.0fx%.0f es=%.3f mouse=%s lvl=%s id=%s yards=%s height=%s guid=%s name=%s caster=%s",
                 tostring(plate:GetName()), tostring(v.free), tostring(isProt), tostring(explicit),
                 v.offX or 0, v.off or 0, tostring(v.insX), tostring(v.insY),
                 tostring(l), tostring(r), tostring(t), tostring(b), x or 0, y or 0,
                 plate:GetWidth() or 0, plate:GetHeight() or 0, plate:GetEffectiveScale(),
-                tostring(plate:IsMouseEnabled()), tostring(plate:GetFrameLevel()), tostring(plate:GetID()), tostring(v.unitName), tostring(v.caster))
+                tostring(plate:IsMouseEnabled()), tostring(plate:GetFrameLevel()), tostring(plate:GetID()), tostring((plate:GetID() or 0) % 64), tostring(floor((plate:GetID() or 0) / 64) % 32), tostring(v.guid), tostring(v.unitName), tostring(v.caster))
         end
     end
     out[#out + 1] = "world children=" .. WorldFrame:GetNumChildren() .. " adopted=" .. plateCount

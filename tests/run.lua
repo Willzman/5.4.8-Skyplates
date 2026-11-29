@@ -516,7 +516,7 @@ tick(2)
 local near = makePlate("Near Mob", 1650, 560, 1, 0, 0)
 local farMob = makePlate("Far Mob", 1650, 556, 1, 0, 0)
 local unknown = makePlate("Unknown Mob", 150, 620, 1, 0, 0)
-near.plate.id, farMob.plate.id = 20 * 20, 35 * 35
+near.plate.id, farMob.plate.id = 1 * 2048 + 20, 2 * 2048 + 35
 tick(200)
 local base = ours(unknown).alpha
 check(ours(near).alpha == base, "a plate 20 yards away is not faded")
@@ -527,11 +527,41 @@ tick(200)
 check(ours(farMob).alpha == 0, "past the hide distance it is not drawn")
 check(farMob.plate.insets[1] + farMob.plate.insets[2] > farMob.plate.width, "and has no click area")
 check(ours(unknown).alpha == base, "a plate with no distance is left alone")
-farMob.plate.id = 20 * 20
+farMob.plate.id = 2 * 2048 + 20
 tick(200)
 check(ours(farMob).alpha == base and farMob.plate.insets[1] + farMob.plate.insets[2] < farMob.plate.width, "coming closer brings it back")
 check(ours(farMob).off > 10 or ours(near).off > 10, "and it stacks again")
+farMob.plate.id = 2 * 2048 + 15 * 64 + 20
+tick(1)
+check(ours(farMob).alpha < base and ours(farMob).alpha > 0, "a plate fades out over a moment, not at once")
+tick(200)
+check(ours(farMob).alpha == 0, "a mob 15 yards above or below is not drawn")
+SkyPlatesDB.hideHeight = 31
+tick(200)
+check(ours(farMob).alpha == base, "unless hiding by height is off")
+SkyPlatesDB.hideHeight = 10
+farMob.plate.id = 2 * 2048 + 4 * 64 + 20
+tick(200)
+check(ours(farMob).alpha == base, "a few yards up a slope is still shown")
 SkyPlatesDB.hideDistance = 60
+
+-- The same number says which unit a plate is, so a debuff from the combat
+-- log lands on the right one of two mobs with the same name, untargeted.
+local twinA = makePlate("Twin", 400, 650, 1, 0, 0)
+local twinB = makePlate("Twin", 700, 650, 1, 0, 0)
+twinA.plate.id, twinB.plate.id = 0x1B2C3 * 2048 + 12, 0x1B2C4 * 2048 + 14
+fire("COMBAT_LOG_EVENT_UNFILTERED", 1, "SPELL_AURA_APPLIED", false, "P1", "Me", 0x511, 0, "0xF130AAAA00A1B2C4", "Twin", 0xa48, 0, 88, "Chill", 16, "DEBUFF")
+tick(20)
+check(ours(twinB).guid == "0xF130AAAA00A1B2C4" and ours(twinB).aurasShown, "debuff shown on the mob it is on, never targeted")
+check(not ours(twinA).aurasShown, "and not on its twin")
+fire("COMBAT_LOG_EVENT_UNFILTERED", 1, "SPELL_AURA_APPLIED", false, "P1", "Me", 0x511, 0, "0xF130AAAA00A1B2C3", "Twin", 0xa48, 0, 88, "Chill", 16, "DEBUFF")
+tick(20)
+check(ours(twinA).aurasShown and ours(twinB).aurasShown, "an area debuff shows on both")
+fire("COMBAT_LOG_EVENT_UNFILTERED", 1, "SPELL_AURA_REMOVED", false, "P1", "Me", 0x511, 0, "0xF130AAAA00A1B2C4", "Twin", 0xa48, 0, 88, "Chill", 16, "DEBUFF")
+tick(20)
+check(ours(twinA).aurasShown and not ours(twinB).aurasShown, "and goes from the one it ends on")
+fire("COMBAT_LOG_EVENT_UNFILTERED", 1, "UNIT_DIED", false, nil, nil, nil, 0, "0xF130AAAA00A1B2C3", "Twin", 0xa48, 0)
+twinA.plate.shown, twinB.plate.shown = false, false
 near.plate.shown, farMob.plate.shown, unknown.plate.shown = false, false, false
 tick(2)
 -- Automatic mode follows what the client allows.
@@ -614,7 +644,7 @@ SkyPlatesOpt_stackMode.scripts.OnClick(SkyPlatesOpt_stackMode)
 tick(60)
 check(SkyPlatesDB.stackMode == 1 and cvars.nameplateMotion == "0", "back to add-on stacking")
 check(ours(far).name.text:find("90") ~= nil, "level shown when enabled (" .. ours(far).name.text .. ")")
-for _, key in ipairs({ "scale", "width", "height", "fontSize", "targetScale", "nonTargetAlpha", "fadeDistance", "hideDistance", "farAlpha", "stackSpeed", "stackSpacing", "auraSize" }) do
+for _, key in ipairs({ "scale", "width", "height", "fontSize", "targetScale", "nonTargetAlpha", "fadeDistance", "hideDistance", "hideHeight", "farAlpha", "stackSpeed", "stackSpacing", "auraSize" }) do
     local s = _G["SkyPlatesOpt_" .. key]
     s:SetValue(s.max)
     tick(4)

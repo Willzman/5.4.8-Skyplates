@@ -146,7 +146,7 @@ function ns.InitOptions()
     controls[#controls + 1] = hp
 
     x, y = 330, -70
-    local function srow() y = y - 38 return y + 38 end
+    local function srow() y = y - 36 return y + 36 end
     Slider(panel, "scale", "Scale", "Size of every plate.", x, srow(), 0.6, 2, 0.05, "%.2f")
     Slider(panel, "width", "Width", "Width of the health bar.", x, srow(), 60, 200, 2)
     Slider(panel, "height", "Height", "Height of the health bar.", x, srow(), 6, 30, 1)
@@ -155,6 +155,7 @@ function ns.InitOptions()
     Slider(panel, "nonTargetAlpha", "Other plates' opacity", "How solid the other plates are while you have a target.", x, srow(), 0.2, 1, 0.05, "%.2f")
     Slider(panel, "fadeDistance", "Fade beyond (yards)", "Plates of mobs further away than this are faded. Needs the game started from the realm's launcher (1.11 or newer), which tells add-ons how far each plate's mob is; otherwise nothing is faded. At 60 nothing is faded.", x, srow(), 10, 60, 1)
     Slider(panel, "hideDistance", "Hide beyond (yards)", "Plates of mobs further away than this are not shown and cannot be clicked. The game itself shows no plates past 41 yards. At 60 nothing is hidden.", x, srow(), 10, 60, 1)
+    Slider(panel, "hideHeight", "Hide above/below (yards)", "Plates of mobs more than this far above or below you (on another floor) are not shown and cannot be clicked. Needs the realm's launcher, like the two above. At 31 nothing is hidden.", x, srow(), 3, 31, 1)
     Slider(panel, "farAlpha", "Far plates' opacity", "How solid a faded far plate is.", x, srow(), 0.1, 1, 0.05, "%.2f")
     Slider(panel, "stackSpeed", "Stacking speed", "How fast plates slide apart. Lower is smoother and slower.", x, srow(), 2, 30, 1)
     Slider(panel, "stackSpacing", "Stacking gap", "Extra room between stacked plates.", x, srow(), 0, 20, 1)

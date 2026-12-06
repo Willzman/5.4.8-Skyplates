@@ -4,6 +4,8 @@
 For every quest objective that is "kill this creature" or "collect this
 item", it lists the names of the creatures that count: the creature itself
 and those that give its kill credit, or the creatures that drop the item.
+Sniffed drop chances far below 1% (a wolf that once dropped an orc's sword)
+are left out when another creature drops the item more often.
 Nameplates only carry a name, so names are what the add-on needs.
 
 Run it where plain `mysql <database>` works (credentials in ~/.my.cnf):
@@ -15,6 +17,7 @@ import sys
 from collections import defaultdict
 
 MAX_NAMES = 40      # an objective with more droppers than this is listed up to here
+MIN_CHANCE = 1.0    # drop chance (%) below which a creature is left out, unless no creature does better
 OBJ_NPC, OBJ_ITEM = 0, 1
 
 
@@ -34,7 +37,8 @@ def main():
     names = {}
     credit = defaultdict(set)        # credited creature -> creatures that give it
     loot_of = defaultdict(set)       # loot id -> creatures using it
-    drops = defaultdict(set)         # item -> creatures
+    drops = defaultdict(set)         # item -> creatures listed by creature_template.questItem*
+    chance = defaultdict(dict)       # item -> creature -> best drop chance (%) in loot tables
     for row in query(db, "SELECT entry, name, lootid, KillCredit1, KillCredit2, questItem1, questItem2, "
                          "questItem3, questItem4, questItem5, questItem6 FROM creature_template"):
         entry, name = int(row[0]), row[1]
@@ -69,11 +73,23 @@ def main():
         ref_items[ref] = found
         return found
 
-    for entry, item, count in query(db, "SELECT entry, item, mincountOrRef FROM creature_loot_template"):
-        entry, item, count = int(entry), int(item), int(count)
-        got = items_in(-count) if count < 0 else ({item} if item in wanted else ())
+    for entry, item, pct, count in query(db, "SELECT entry, item, ChanceOrQuestChance, mincountOrRef "
+                                              "FROM creature_loot_template"):
+        entry, item, pct, count = int(entry), int(item), abs(float(pct)), int(count)
+        if count < 0:
+            got, pct = items_in(-count), 100.0   # a reference's own items are not weighed here
+        else:
+            got = {item} if item in wanted else ()
         for it in got:
-            drops[it] |= loot_of.get(entry, set())
+            for creature in loot_of.get(entry, ()):
+                chance[it][creature] = max(pct, chance[it].get(creature, 0.0))
+
+    def droppers(item):
+        found = chance.get(item, {})
+        best = max(found.values(), default=0.0)
+        keep = {c for c, pct in found.items() if pct >= min(MIN_CHANCE, best)}
+        # questItem* lists creatures without saying how often; trust it only where no loot row weighs in
+        return keep | {c for c in drops.get(item, ()) if c not in found}
 
     def lua_names(entries):
         seen = sorted({names[e] for e in entries if names.get(e)})[:MAX_NAMES]
@@ -91,7 +107,7 @@ def main():
                 text = lua_names({obj} | credit.get(obj, set()))
                 tag = "K"
             elif kind == OBJ_ITEM:
-                text = lua_names(drops.get(obj, set()))
+                text = lua_names(droppers(obj))
                 tag = "L"
             else:
                 continue
